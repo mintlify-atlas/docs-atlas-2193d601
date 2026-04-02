@@ -1,0 +1,477 @@
+---
+title: "Tracer"
+description: "Full API reference for the Tracer interface — the entry point for dd-trace instrumentation."
+---
+
+The `Tracer` is the main export of `dd-trace`. It extends the OpenTracing `Tracer` base class and adds Datadog-specific methods for initialization, manual instrumentation, context propagation, and plugin configuration.
+
+```typescript
+import tracer from 'dd-trace'
+```
+
+---
+
+## `init`
+
+Initialize the tracer. Call this before importing any other modules you want instrumented.
+
+```typescript
+init(options?: tracer.TracerOptions): this
+```
+
+<ParamField path="options" type="tracer.TracerOptions">
+  Configuration options for the tracer. All fields are optional. Can also be set via environment variables — programmatic configuration takes precedence.
+
+  <Expandable title="TracerOptions properties">
+    <ResponseField name="service" type="string">
+      The default service name. Inferred from `package.json` if not set. Also read from `DD_SERVICE`.
+    </ResponseField>
+    <ResponseField name="env" type="string">
+      The application environment (e.g. `prod`, `staging`). Also read from `DD_ENV`.
+    </ResponseField>
+    <ResponseField name="version" type="string">
+      The application version. Inferred from `package.json` if not set. Also read from `DD_VERSION`.
+    </ResponseField>
+    <ResponseField name="hostname" type="string" default="127.0.0.1">
+      The hostname of the Datadog Agent. Also read from `DD_AGENT_HOST`.
+    </ResponseField>
+    <ResponseField name="port" type="number | string" default="8126">
+      The port of the Datadog Agent. Also read from `DD_TRACE_AGENT_PORT`.
+    </ResponseField>
+    <ResponseField name="url" type="string">
+      Full URL of the trace agent. Takes priority over `hostname` and `port`. Also read from `DD_TRACE_AGENT_URL`.
+    </ResponseField>
+    <ResponseField name="sampleRate" type="number">
+      Global ingestion sample rate between `0` and `1`. Also read from `DD_TRACE_SAMPLE_RATE`.
+    </ResponseField>
+    <ResponseField name="logInjection" type="boolean" default="false">
+      Inject trace IDs into log records for log-trace correlation. Also read from `DD_LOGS_INJECTION`.
+    </ResponseField>
+    <ResponseField name="runtimeMetrics" type="boolean">
+      Enable runtime metrics collection. Also read from `DD_RUNTIME_METRICS_ENABLED`.
+    </ResponseField>
+    <ResponseField name="profiling" type="boolean">
+      Enable continuous profiling. Also read from `DD_PROFILING_ENABLED`.
+    </ResponseField>
+    <ResponseField name="samplingRules" type="SamplingRule[]" default="[]">
+      Priority sampling rules. Each rule has `service`, `name` (regexes), and `sampleRate`. Also read from `DD_TRACE_SAMPLING_RULES`.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="returns" type="Tracer">
+  The tracer instance, allowing chained calls.
+</ResponseField>
+
+```javascript
+// Must be the very first require in your application
+const tracer = require('dd-trace').init({
+  service: 'my-service',
+  env: 'production',
+  version: '1.0.0',
+  hostname: 'localhost',
+  port: 8126,
+  logInjection: true,
+})
+```
+
+<Warning>
+  Call `init()` before importing any other modules. The tracer patches libraries at require-time, so importing before `init()` means those libraries won't be instrumented.
+</Warning>
+
+---
+
+## `trace`
+
+Instrument a function by automatically creating a span that is activated on its scope. The span is finished automatically when the function completes — whether it returns synchronously, via a callback, or via a promise.
+
+```typescript
+trace<T>(name: string, fn: (span: tracer.Span) => T): T
+trace<T>(name: string, fn: (span: tracer.Span, done: (error?: Error) => void) => T): T
+trace<T>(name: string, options: tracer.TraceOptions & tracer.SpanOptions, fn: (span?: tracer.Span, done?: (error?: Error) => void) => T): T
+```
+
+<ParamField path="name" type="string" required>
+  The operation name for the span.
+</ParamField>
+
+<ParamField path="options" type="tracer.TraceOptions & tracer.SpanOptions">
+  Optional span configuration.
+
+  <Expandable title="TraceOptions properties">
+    <ResponseField name="resource" type="string">
+      The resource name (max 5000 characters).
+    </ResponseField>
+    <ResponseField name="service" type="string">
+      Override the default service name for this span (max 100 characters).
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      The span type (e.g. `web`, `db`, `cache`).
+    </ResponseField>
+    <ResponseField name="childOf" type="Span | SpanContext | null">
+      Explicit parent span or context. Pass `null` to force a root span with no parent, even if one is active in the current async context.
+    </ResponseField>
+    <ResponseField name="tags" type="object">
+      Key-value tags to set on the span at creation.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="fn" type="Function" required>
+  The function to instrument. Receives the active `Span` as its first argument. If the function accepts a second argument, it is treated as a done callback — call it (optionally with an `Error`) to finish the span.
+</ParamField>
+
+<ResponseField name="returns" type="T">
+  The return value of the provided function.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Synchronous
+tracer.trace('web.request', (span) => {
+  span.setTag('http.method', 'GET')
+  // span finishes when this function returns
+})
+
+// Callback-based async
+tracer.trace('db.query', (span, done) => {
+  db.query('SELECT 1', (err, result) => {
+    done(err) // span finishes here; error is attached automatically
+  })
+})
+
+// Promise / async-await
+async function fetchUser(id) {
+  return tracer.trace('user.fetch', { service: 'users' }, async (span) => {
+    span.setTag('user.id', id)
+    return await userService.get(id)
+  })
+}
+```
+
+---
+
+## `wrap`
+
+Wrap an existing function so that `trace()` is called automatically each time it is invoked. Behaves identically to `trace()` but returns a new wrapped function rather than calling the original immediately.
+
+```typescript
+wrap<T = (...args: any[]) => any>(name: string, fn: T): T
+wrap<T = (...args: any[]) => any>(name: string, options: tracer.TraceOptions & tracer.SpanOptions, fn: T): T
+wrap<T = (...args: any[]) => any>(name: string, options: (...args: any[]) => tracer.TraceOptions & tracer.SpanOptions, fn: T): T
+```
+
+<ParamField path="name" type="string" required>
+  The operation name for the span created on each invocation.
+</ParamField>
+
+<ParamField path="options" type="tracer.TraceOptions & tracer.SpanOptions | Function">
+  Static span options, or a function that receives the original arguments and returns options dynamically.
+</ParamField>
+
+<ParamField path="fn" type="T" required>
+  The function to wrap. Its signature is preserved on the returned wrapper.
+</ParamField>
+
+<ResponseField name="returns" type="T">
+  A new function with the same signature as `fn`. Every call creates a new span.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+function processOrder(orderId, callback) {
+  // ... processing logic
+  callback(null, { orderId })
+}
+
+// Wrap once; the returned function creates a span on every call
+const tracedProcessOrder = tracer.wrap('order.process', processOrder)
+
+tracedProcessOrder('order-123', (err, result) => {
+  console.log(result)
+})
+```
+
+---
+
+## `startSpan`
+
+Create a span manually without automatically activating it on the current scope. Use this when you need fine-grained control over span lifetime and parenting.
+
+```typescript
+startSpan(name: string, options?: tracer.SpanOptions): tracer.Span
+```
+
+<ParamField path="name" type="string" required>
+  The operation name for the span.
+</ParamField>
+
+<ParamField path="options" type="tracer.SpanOptions">
+  Span creation options.
+
+  <Expandable title="SpanOptions properties">
+    <ResponseField name="childOf" type="Span | SpanContext | null">
+      Explicit parent. If `undefined`, the parent is inferred from the current async context. Pass `null` to create a root span with no parent.
+    </ResponseField>
+    <ResponseField name="tags" type="object">
+      Key-value tags to apply at creation.
+    </ResponseField>
+    <ResponseField name="startTime" type="number">
+      Explicit start time in milliseconds since epoch.
+    </ResponseField>
+    <ResponseField name="integrationName" type="string">
+      Name of the integration that created this span.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="returns" type="tracer.Span">
+  A new, unfinished `Span` instance.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+const span = tracer.startSpan('web.request', {
+  tags: { 'http.method': 'POST', 'http.url': '/users' },
+})
+
+try {
+  // ... handle the request
+} finally {
+  span.finish()
+}
+```
+
+<Warning>
+  Unlike `trace()`, spans created with `startSpan()` are not automatically finished. You must call `span.finish()` yourself.
+</Warning>
+
+---
+
+## `inject`
+
+Inject a `SpanContext` into a carrier object for cross-process propagation (e.g. outgoing HTTP headers).
+
+```typescript
+inject(spanContext: tracer.SpanContext | tracer.Span, format: string, carrier: any): void
+```
+
+<ParamField path="spanContext" type="tracer.SpanContext | tracer.Span" required>
+  The context to inject. A `Span` instance can be passed directly — its `.context()` is used automatically.
+</ParamField>
+
+<ParamField path="format" type="string" required>
+  The carrier format. Use constants from `dd-trace/ext/formats`:
+  - `FORMAT_HTTP_HEADERS` — plain object of HTTP headers
+  - `FORMAT_TEXT_MAP` — arbitrary string key-value map
+  - `FORMAT_BINARY` — `Buffer`
+</ParamField>
+
+<ParamField path="carrier" type="any" required>
+  The object to write propagation data into.
+</ParamField>
+
+```javascript
+const tracer = require('dd-trace').init()
+const { FORMAT_HTTP_HEADERS } = require('dd-trace/ext/formats')
+
+const span = tracer.startSpan('http.client')
+const headers = {}
+
+tracer.inject(span, FORMAT_HTTP_HEADERS, headers)
+
+// headers now contains 'x-datadog-trace-id', 'x-datadog-parent-id', etc.
+fetch('https://api.example.com/users', { headers })
+```
+
+---
+
+## `extract`
+
+Extract a `SpanContext` from a carrier for cross-process trace continuation (e.g. incoming HTTP headers).
+
+```typescript
+extract(format: string, carrier: any): tracer.SpanContext | null
+```
+
+<ParamField path="format" type="string" required>
+  The carrier format. Use constants from `dd-trace/ext/formats`.
+</ParamField>
+
+<ParamField path="carrier" type="any" required>
+  The object to read propagation data from.
+</ParamField>
+
+<ResponseField name="returns" type="tracer.SpanContext | null">
+  The extracted `SpanContext`, or `null` if no valid context was found in the carrier.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+const { FORMAT_HTTP_HEADERS } = require('dd-trace/ext/formats')
+
+// In an HTTP server handler:
+function onRequest(req, res) {
+  const parentContext = tracer.extract(FORMAT_HTTP_HEADERS, req.headers)
+
+  const span = tracer.startSpan('web.request', {
+    childOf: parentContext ?? undefined,
+  })
+
+  // ... handle request
+
+  span.finish()
+}
+```
+
+---
+
+## `scope`
+
+Return a reference to the current scope manager, used to inspect and manually control which span is active in the current async context.
+
+```typescript
+scope(): tracer.Scope
+```
+
+<ResponseField name="returns" type="tracer.Scope">
+  The active `Scope` instance.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+const scope = tracer.scope()
+
+console.log(scope.active()) // The currently active span, or null
+```
+
+See [Scope Manager](/api/scope) for the full `Scope` API.
+
+---
+
+## `use`
+
+Enable and configure a built-in plugin, or disable it by passing `false`.
+
+```typescript
+use<P extends keyof Plugins>(plugin: P, config?: Plugins[P] | boolean): this
+```
+
+<ParamField path="plugin" type="string" required>
+  The name of a built-in plugin (e.g. `'express'`, `'pg'`, `'http'`).
+</ParamField>
+
+<ParamField path="config" type="object | boolean">
+  Plugin-specific configuration object, or `false` to disable the plugin. Configuration options vary per plugin.
+</ParamField>
+
+<ResponseField name="returns" type="Tracer">
+  The tracer instance for chaining.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Configure a plugin
+tracer.use('pg', {
+  service: 'postgres-primary',
+})
+
+// Disable a plugin
+tracer.use('dns', false)
+
+// Add a span hook for express
+tracer.use('express', {
+  hooks: {
+    request: (span, req, res) => {
+      span.setTag('customer.id', req.query.customerId)
+    },
+  },
+})
+```
+
+---
+
+## `setUrl`
+
+Update the Datadog Agent URL after initialization. Only use this when the URL cannot be determined at `init()` time.
+
+```typescript
+setUrl(url: string): this
+```
+
+<ParamField path="url" type="string" required>
+  The full URL of the Datadog Agent trace endpoint (e.g. `'http://localhost:8126'`).
+</ParamField>
+
+<ResponseField name="returns" type="Tracer">
+  The tracer instance for chaining.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Later, once the agent address is known:
+tracer.setUrl('http://datadog-agent:8126')
+```
+
+---
+
+## `setUser`
+
+Link an authenticated user to the current trace. Requires at least an `id` field.
+
+```typescript
+setUser(user: tracer.User): Tracer
+```
+
+<ParamField path="user" type="tracer.User" required>
+  Properties of the authenticated user.
+
+  <Expandable title="User properties">
+    <ResponseField name="id" type="string" required>
+      Unique identifier of the user.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Email address.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name.
+    </ResponseField>
+    <ResponseField name="session_id" type="string">
+      Session identifier.
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      Role the user is acting under.
+    </ResponseField>
+    <ResponseField name="scope" type="string">
+      OAuth scopes or granted authorizations.
+    </ResponseField>
+    <ResponseField name="[key: string]" type="string">
+      Custom fields for RBAC, OAuth, or any other user metadata.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+<ResponseField name="returns" type="Tracer">
+  The tracer instance for chaining.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+app.use((req, res, next) => {
+  if (req.user) {
+    tracer.setUser({
+      id: req.user.id,
+      email: req.user.email,
+      name: req.user.displayName,
+      role: req.user.role,
+    })
+  }
+  next()
+})
+```

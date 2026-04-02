@@ -1,0 +1,122 @@
+---
+title: "OpenTelemetry Compatibility"
+description: "dd-trace implements the OpenTelemetry TracerProvider interface, letting you use the OTel API with Datadog as the backend for traces, logs, and metrics."
+---
+
+dd-trace-js implements the OpenTelemetry `TracerProvider` interface. You can instrument your code with the standard `@opentelemetry/api` and have Datadog collect and export the telemetry — no OTel SDK or Collector required.
+
+## Traces
+
+Register the Datadog `TracerProvider` as the global OTel provider:
+
+```javascript
+const tracer = require('dd-trace').init()
+
+const tracerProvider = new tracer.TracerProvider()
+tracerProvider.register()
+```
+
+After calling `register()`, any call to `@opentelemetry/api`'s `trace.getTracer()` will route through dd-trace.
+
+### Datadog-specific span attributes
+
+The following span attributes let you override Datadog-specific options on any OTel span:
+
+| Attribute | Description | Default |
+|-----------|-------------|---------|
+| `service.name` | Service name for the span | Tracer's configured service name |
+| `resource.name` | Resource name for the span | Operation name |
+| `span.type` | Span type | `custom` |
+
+---
+
+## Logs (experimental)
+
+dd-trace includes a drop-in replacement for the OpenTelemetry Logs SDK. Enable it with `DD_LOGS_OTEL_ENABLED=true` and use `@opentelemetry/api-logs` directly:
+
+```javascript
+require('dd-trace').init()
+const { logs } = require('@opentelemetry/api-logs')
+
+const logger = logs.getLogger('my-service', '1.0.0')
+
+logger.emit({
+  severityText: 'INFO',
+  severityNumber: 9,
+  body: 'User request received',
+})
+```
+
+### Supported environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DD_LOGS_OTEL_ENABLED` | `false` | Enable OTel logs support |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://localhost:4318/v1/logs` | OTLP endpoint for logs |
+| `OTEL_EXPORTER_OTLP_LOGS_HEADERS` | `{}` | Headers for the logs exporter (JSON) |
+| `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` | `http/protobuf` | Protocol: `http/protobuf` or `http/json` |
+| `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` | `10000` | Request timeout in ms |
+| `OTEL_BSP_SCHEDULE_DELAY` | `5000` | Batch export delay in ms |
+| `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `512` | Max logs per export batch |
+| `OTEL_BSP_MAX_QUEUE_SIZE` | `2048` | Max logs queued before dropping |
+
+---
+
+## Metrics (experimental)
+
+dd-trace also includes a drop-in replacement for the OpenTelemetry Metrics SDK. Enable it with `DD_METRICS_OTEL_ENABLED=true`:
+
+```javascript
+require('dd-trace').init()
+const { metrics } = require('@opentelemetry/api')
+
+const meter = metrics.getMeter('my-service', '1.0.0')
+
+// Counter — monotonically increasing
+const requestCounter = meter.createCounter('http.requests', {
+  description: 'Total HTTP requests',
+  unit: 'requests'
+})
+requestCounter.add(1, { method: 'GET', status: 200 })
+
+// Histogram — value distribution
+const durationHistogram = meter.createHistogram('http.duration', {
+  description: 'HTTP request duration',
+  unit: 'ms'
+})
+durationHistogram.record(145, { route: '/api/users' })
+
+// UpDownCounter — can increase or decrease
+const connectionCounter = meter.createUpDownCounter('active.connections', {
+  description: 'Active connections'
+})
+connectionCounter.add(1)   // new connection
+connectionCounter.add(-1)  // connection closed
+
+// ObservableGauge — async callback
+const cpuGauge = meter.createObservableGauge('system.cpu.usage', {
+  description: 'CPU usage percentage',
+  unit: 'percent'
+})
+cpuGauge.addCallback((result) => {
+  const cpuUsage = process.cpuUsage()
+  result.observe(cpuUsage.system / 1_000_000, { core: '0' })
+})
+```
+
+### Supported environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DD_METRICS_OTEL_ENABLED` | `false` | Enable OTel metrics support |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://localhost:4318/v1/metrics` | OTLP endpoint for metrics |
+| `OTEL_EXPORTER_OTLP_METRICS_HEADERS` | `{}` | Headers for the metrics exporter (JSON) |
+| `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` | `http/protobuf` | Protocol: `http/protobuf` or `http/json` |
+| `OTEL_EXPORTER_OTLP_METRICS_TIMEOUT` | `10000` | Request timeout in ms |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `10000` | Export interval in ms |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | `DELTA` | Aggregation temporality: `CUMULATIVE`, `DELTA`, or `LOWMEMORY` |
+| `OTEL_BSP_MAX_QUEUE_SIZE` | `2048` | Max metrics queued before dropping |
+
+<Note>
+  `OTEL_METRIC_EXPORT_TIMEOUT` is not yet supported.
+</Note>

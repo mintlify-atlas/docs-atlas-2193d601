@@ -1,122 +1,98 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "dd-trace-js",
+  "theme": "luma",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#7341af",
+    "light": "#baa0d7",
+    "dark": "#e4daef"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/62fa96b0-3c43-49c9-a065-be07d6a0779f.png",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/DataDog/dd-trace-js"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/DataDog/dd-trace-js"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
+              "introduction",
               "quickstart",
-              "development"
+              "esm-support",
+              "migrating"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/tracing",
+              "concepts/auto-instrumentation",
+              "concepts/manual-instrumentation",
+              "concepts/context-propagation"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Configuration",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "configuration/options",
+              "configuration/environment-variables",
+              "configuration/sampling"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Capabilities",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "capabilities/profiling",
+              "capabilities/appsec",
+              "capabilities/llm-observability",
+              "capabilities/ci-visibility",
+              "capabilities/serverless"
+            ]
+          },
+          {
+            "group": "Compatibility",
+            "pages": [
+              "compatibility/integrations",
+              "compatibility/opentelemetry",
+              "compatibility/opentracing"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Tracer API",
             "pages": [
-              "api-reference/introduction"
+              "api/tracer",
+              "api/span",
+              "api/scope",
+              "api/span-context"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Plugin Configuration",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "api/plugins-overview",
+              "api/plugins-web",
+              "api/plugins-databases",
+              "api/plugins-messaging"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

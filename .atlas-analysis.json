@@ -1,0 +1,118 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "dd-trace-js",
+  "projectDescription": "Datadog APM tracing client for Node.js that provides automatic and manual instrumentation, profiling, AppSec, LLM Observability, and CI Visibility.",
+  "theme": "luma",
+  "primaryColor": "#7341af",
+  "lightColor": "#baa0d7",
+  "darkColor": "#e4daef",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "esm-support",
+              "migrating"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/tracing",
+              "concepts/auto-instrumentation",
+              "concepts/manual-instrumentation",
+              "concepts/context-propagation"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/options",
+              "configuration/environment-variables",
+              "configuration/sampling"
+            ]
+          },
+          {
+            "group": "Capabilities",
+            "pages": [
+              "capabilities/profiling",
+              "capabilities/appsec",
+              "capabilities/llm-observability",
+              "capabilities/ci-visibility",
+              "capabilities/serverless"
+            ]
+          },
+          {
+            "group": "Compatibility",
+            "pages": [
+              "compatibility/integrations",
+              "compatibility/opentelemetry",
+              "compatibility/opentracing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Tracer API",
+            "pages": [
+              "api/tracer",
+              "api/span",
+              "api/scope",
+              "api/span-context"
+            ]
+          },
+          {
+            "group": "Plugin Configuration",
+            "pages": [
+              "api/plugins-overview",
+              "api/plugins-web",
+              "api/plugins-databases",
+              "api/plugins-messaging"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Automatic instrumentation for 100+ Node.js libraries and frameworks",
+    "Manual instrumentation with tracer.trace() and tracer.wrap() APIs",
+    "Distributed tracing with context propagation across services",
+    "Application Performance Monitoring (APM) with span sampling",
+    "Continuous Profiler for CPU, memory, and heap profiling",
+    "Application Security Management (AppSec) with WAF integration",
+    "LLM Observability for AI/ML workloads (OpenAI, Anthropic, LangChain, etc.)",
+    "CI Visibility for test suite tracing (Jest, Mocha, Vitest, Cypress, etc.)",
+    "OpenTelemetry and OpenTracing compatibility layers",
+    "ESM (ECMAScript Modules) support",
+    "Serverless/Lambda support",
+    "Remote configuration management"
+  ],
+  "publicApiSurface": [
+    "tracer.init(options)",
+    "tracer.trace(name, [options], fn)",
+    "tracer.wrap(name, [options], fn)",
+    "tracer.startSpan(name, [options])",
+    "tracer.scope()",
+    "tracer.inject(spanContext, format, carrier)",
+    "tracer.extract(format, carrier)",
+    "tracer.use(plugin, [config])",
+    "tracer.setUrl(url)",
+    "tracer.setUser(user)",
+    "scope.active()",
+    "scope.activate(span, fn)",
+    "scope.bind(target, [span])",
+    "span.setTag(key, value)",
+    "span.addTags(keyValuePairs)",
+    "span.finish([finishTime])",
+    "span.context()"
+  ]
+}

@@ -1,0 +1,118 @@
+---
+title: "SpanContext"
+description: "API reference for the SpanContext interface — carries trace identity and baggage across process boundaries."
+---
+
+`SpanContext` represents the state of a `Span` that must be propagated to descendant spans and across process boundaries. It carries the trace ID, span ID, sampling decision, and baggage.
+
+Obtain a `SpanContext` from a live span via `span.context()`, or from an incoming carrier via `tracer.extract()`.
+
+The `tracer.SpanContext` interface extends the OpenTracing `SpanContext` base class.
+
+---
+
+## `toTraceId`
+
+Return the trace ID as a string.
+
+```typescript
+toTraceId(): string
+```
+
+<ResponseField name="returns" type="string">
+  The string representation of the trace ID. For 128-bit trace IDs the full 32-character hex string is returned.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('web.request', (span) => {
+  const ctx = span.context()
+  console.log(ctx.toTraceId())
+  // e.g. "4bf92f3577b34da6a3ce929d0e0e4736"
+})
+```
+
+---
+
+## `toSpanId`
+
+Return the span ID as a string.
+
+```typescript
+toSpanId(): string
+```
+
+<ResponseField name="returns" type="string">
+  The string representation of the span ID.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('web.request', (span) => {
+  const ctx = span.context()
+  console.log(ctx.toSpanId())
+  // e.g. "00f067aa0ba902b7"
+})
+```
+
+---
+
+## `toTraceparent`
+
+Return the W3C `traceparent` header value. This format is used by the Database Monitoring (DBM) integration and other W3C-compliant systems.
+
+```typescript
+toTraceparent(): string
+```
+
+<ResponseField name="returns" type="string">
+  A string in the format `00-<trace-id>-<parent-id>-<flags>`, as defined by the [W3C Trace Context specification](https://www.w3.org/TR/trace-context/).
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('db.query', (span) => {
+  const ctx = span.context()
+  const traceparent = ctx.toTraceparent()
+  console.log(traceparent)
+  // e.g. "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+  // Attach to a database query comment for DBM correlation
+  const sql = `/*traceparent='${traceparent}'*/ SELECT * FROM users`
+})
+```
+
+---
+
+## Propagation example
+
+The following example shows the full inject/extract round-trip using `SpanContext`:
+
+```javascript
+const tracer = require('dd-trace').init()
+const { FORMAT_HTTP_HEADERS } = require('dd-trace/ext/formats')
+
+// --- Service A: outgoing request ---
+const span = tracer.startSpan('http.client')
+const headers = {}
+tracer.inject(span.context(), FORMAT_HTTP_HEADERS, headers)
+// headers now contains x-datadog-trace-id, x-datadog-parent-id, etc.
+span.finish()
+
+// --- Service B: incoming request ---
+function handleIncomingRequest(incomingHeaders) {
+  const parentCtx = tracer.extract(FORMAT_HTTP_HEADERS, incomingHeaders)
+
+  const childSpan = tracer.startSpan('http.server', {
+    childOf: parentCtx ?? undefined,
+  })
+
+  console.log(childSpan.context().toTraceId())
+  // Same trace ID as Service A's span
+
+  childSpan.finish()
+}
+```

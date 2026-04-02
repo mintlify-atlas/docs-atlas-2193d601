@@ -1,0 +1,222 @@
+---
+title: "Trace Sampling"
+description: "Configure head-based sampling, per-service rules, rate limits, span sampling, and priority sampling in dd-trace-js."
+---
+
+Sampling controls what fraction of traces are kept and forwarded to Datadog. dd-trace uses **head-based sampling**: the decision is made at the root span and propagated to all child spans in the same trace.
+
+## Global sample rate
+
+The `sampleRate` option (or `DD_TRACE_SAMPLE_RATE`) sets a uniform probability applied to every trace. It must be a decimal between `0.0` (drop all traces) and `1.0` (keep all traces).
+
+<Tabs>
+  <Tab title="CommonJS">
+    ```javascript
+    const tracer = require('dd-trace').init({
+      sampleRate: 0.5, // keep 50 % of traces
+    })
+    ```
+  </Tab>
+  <Tab title="TypeScript">
+    ```typescript
+    import tracer from 'dd-trace'
+
+    tracer.init({
+      sampleRate: 0.5, // keep 50 % of traces
+    })
+    ```
+  </Tab>
+</Tabs>
+
+When `sampleRate` is not set the agent uses **adaptive sampling** — it automatically adjusts the rate so that roughly five traces per second reach the backend per service, regardless of throughput.
+
+<Note>
+  Setting `sampleRate` disables adaptive sampling for that service. All traffic decisions are made by the tracer, not the agent.
+</Note>
+
+**Via environment variable:**
+
+```bash
+DD_TRACE_SAMPLE_RATE=0.25 node server.js
+```
+
+## Rate limit
+
+`rateLimit` caps the number of traces per second that the tracer forwards to the agent, regardless of the sample rate or any rules. This prevents overwhelming the agent during traffic spikes.
+
+```javascript
+tracer.init({
+  sampleRate: 1.0,   // keep everything...
+  rateLimit: 500,    // ...but no more than 500 traces/sec
+})
+```
+
+**Default:** `100` traces per second.
+
+**Via environment variable:**
+
+```bash
+DD_TRACE_RATE_LIMIT=500
+```
+
+## Per-service sampling rules (`samplingRules`)
+
+`samplingRules` lets you override the global `sampleRate` for specific services or operations. Rules are evaluated in array order; the first match wins. Unmatched traces fall through to the global rate.
+
+Each rule is an object with these fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `sampleRate` | `number` | **Required.** Rate for this rule (0.0 – 1.0). |
+| `service` | `string \| RegExp` | Service name pattern to match. Omit to match all services. |
+| `name` | `string \| RegExp` | Operation name pattern to match. Omit to match all operations. |
+
+### Example
+
+```javascript
+tracer.init({
+  sampleRate: 0.1, // default: keep 10 % of traces
+  samplingRules: [
+    // Always keep checkout traces
+    { service: 'checkout-service', sampleRate: 1.0 },
+    // Keep 50 % of traces from any service matching the regex
+    { service: /^payment-/, sampleRate: 0.5 },
+    // Drop all health-check spans
+    { name: 'http.server.request', service: 'health-service', sampleRate: 0 },
+  ],
+})
+```
+
+**Via environment variable** (JSON array, string patterns only — no RegExp):
+
+```bash
+DD_TRACE_SAMPLING_RULES='[
+  {"service":"checkout-service","sample_rate":1.0},
+  {"service":"payment-.*","sample_rate":0.5}
+]'
+```
+
+<Warning>
+  The environment variable format uses `sample_rate` (snake_case), while the programmatic API uses `sampleRate` (camelCase).
+</Warning>
+
+## Single-span sampling (`spanSamplingRules`)
+
+Span sampling rules keep individual spans even when their enclosing trace is dropped. This is useful for high-volume services where you want statistical data on every operation without retaining full traces.
+
+Each rule accepts:
+
+| Field | Type | Description |
+|---|---|---|
+| `service` | `string` | Service name glob pattern. |
+| `name` | `string` | Operation name glob pattern. |
+| `sampleRate` | `number` | Rate for this rule. Defaults to `1.0`. |
+| `maxPerSecond` | `number` | Hard cap on matching spans per second. |
+
+### Example
+
+```javascript
+tracer.init({
+  sampleRate: 0.1,
+  spanSamplingRules: [
+    // Always keep database spans, even inside dropped traces
+    {
+      service: 'my-api',
+      name: 'pg.query',
+      sampleRate: 1.0,
+      maxPerSecond: 50,
+    },
+  ],
+})
+```
+
+**Via environment variable:**
+
+```bash
+DD_SPAN_SAMPLING_RULES='[{"service":"my-api","name":"pg.query","sample_rate":1.0,"max_per_second":50}]'
+```
+
+You can also point to a JSON file:
+
+```bash
+DD_SPAN_SAMPLING_RULES_FILE=/etc/dd/span-sampling.json
+```
+
+## Priority sampling constants
+
+For manual control, dd-trace exposes four priority constants. Import them from `dd-trace/ext/priority`:
+
+```javascript
+const {
+  USER_REJECT,   // -1 — user explicitly drops this trace
+  AUTO_REJECT,   //  0 — sampler decided to drop
+  AUTO_KEEP,     //  1 — sampler decided to keep
+  USER_KEEP,     //  2 — user explicitly keeps this trace
+} = require('dd-trace/ext/priority')
+```
+
+| Constant | Value | Description |
+|---|---|---|
+| `USER_REJECT` | `-1` | Explicitly drop the trace. The agent and backend will discard it. |
+| `AUTO_REJECT` | `0` | The sampler automatically decided to drop this trace. |
+| `AUTO_KEEP` | `1` | The sampler automatically decided to keep this trace. |
+| `USER_KEEP` | `2` | Explicitly keep the trace regardless of the configured sample rate. |
+
+### Setting priority on a span
+
+```javascript
+const tracer = require('dd-trace').init()
+const { USER_KEEP, USER_REJECT } = require('dd-trace/ext/priority')
+
+app.get('/checkout', (req, res) => {
+  const span = tracer.scope().active()
+
+  if (req.user?.isPremium) {
+    // Always trace premium user flows
+    span.setTag('sampling.priority', USER_KEEP)
+  } else if (req.path === '/healthz') {
+    // Drop health-check traces entirely
+    span.setTag('sampling.priority', USER_REJECT)
+  }
+
+  // ... handle request
+})
+```
+
+<Note>
+  `USER_KEEP` and `USER_REJECT` take precedence over all configured rules, rate limits, and the global `sampleRate`. Use them sparingly and only when business logic requires it.
+</Note>
+
+## Putting it all together
+
+```javascript
+const tracer = require('dd-trace').init({
+  service: 'my-api',
+  env: 'production',
+
+  // Keep 20 % of traces by default
+  sampleRate: 0.2,
+
+  // Never forward more than 300 traces/sec to the agent
+  rateLimit: 300,
+
+  // Per-service overrides
+  samplingRules: [
+    { service: 'checkout-service', sampleRate: 1.0 },
+    { service: /^internal-/, sampleRate: 0 },
+  ],
+
+  // Retain all DB spans even in dropped traces
+  spanSamplingRules: [
+    { name: 'pg.query', sampleRate: 1.0, maxPerSecond: 100 },
+    { name: 'redis.command', sampleRate: 1.0, maxPerSecond: 200 },
+  ],
+})
+```
+
+The effective decision pipeline for each trace is:
+
+1. `samplingRules` — first match wins
+2. `sampleRate` — global fallback
+3. `rateLimit` — hard ceiling after rules are applied
+4. Manual `sampling.priority` tag — overrides everything when set to `USER_KEEP` or `USER_REJECT`

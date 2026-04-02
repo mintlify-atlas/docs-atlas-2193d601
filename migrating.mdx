@@ -1,0 +1,235 @@
+---
+title: "Migrating"
+description: "Step-by-step guide for upgrading dd-trace across major versions, covering breaking changes and Node.js version drops."
+---
+
+This guide covers what to change when upgrading `dd-trace` from one major version to the next. If you run into any issues during migration, open a GitHub issue or contact [Datadog support](https://www.datadoghq.com/support/).
+
+## v4 → v5
+
+### Node.js 16 dropped
+
+Node.js 16 reached End of Life in September 2023 and is no longer supported by `dd-trace` v5. Upgrade your runtime to Node.js 18 or later before upgrading the library.
+
+### Updated `trace<T>` TypeScript declaration
+
+The TypeScript declaration for `trace<T>` now enforces that the callback passed to `tracer.trace(name, fn)` must accept at least the span object. Previously the span parameter was technically optional, which was incorrect because the span must always be handled.
+
+**Before (v4):**
+
+```ts
+tracer.trace('web.request', () => {
+  // span not used — was allowed
+})
+```
+
+**After (v5):**
+
+```ts
+tracer.trace('web.request', (span) => {
+  // span parameter is now required in the type signature
+})
+```
+
+If your codebase has any `trace()` callbacks that ignore the span argument, add it to the function signature to satisfy the updated types.
+
+---
+
+## v3 → v4
+
+### Node.js 14 dropped
+
+Node.js 14 reached End of Life in April 2023. Upgrade to Node.js 16 or later before upgrading to v4.
+
+### `orphanable` option removed
+
+The `orphanable` option was removed. It was only used internally for a single integration that has since been removed. To orphan a span on creation, use `childOf: null`:
+
+```js
+tracer.trace('web.request', { childOf: null }, (span) => {
+  // span has no parent
+})
+```
+
+### `jest-jasmine2` support removed
+
+The Jest integration no longer supports `jest-jasmine2` as a test runner. Jest switched its default runner to `jest-circus` approximately two years ago. Migrate to `jest-circus`.
+
+### Older Next.js versions no longer supported
+
+Only Next.js 10.2 and later are supported.
+
+---
+
+## v2 → v3
+
+### Node.js 12 dropped
+
+Node.js 12 reached End of Life in April 2022. Upgrade to Node.js 14 or later before upgrading to v3.
+
+### HTTP query string reported by default
+
+HTTP query strings are now included in the `http.url` tag by default. This is a breaking change if your query strings contain sensitive data.
+
+A default regular-expression obfuscator handles common patterns like API keys. To customize or disable query string reporting, set the environment variable:
+
+```sh
+# Redact all query strings
+DD_TRACE_OBFUSCATION_QUERY_STRING_REGEXP=".*"
+```
+
+### HTTP operation name change
+
+| Request type | v2 name | v3 name |
+| --- | --- | --- |
+| Incoming HTTP | `http.request` | `web.request` |
+| Outgoing HTTP | `http.request` | `http.request` (unchanged) |
+
+Update any [APM monitors](https://docs.datadoghq.com/monitors/create/types/apm/?tab=apmmetrics) that target `http.request` for incoming requests to use `web.request`.
+
+When using a supported web framework such as Express, the root span already has an operation name override (e.g., `express.request`), so this change has no effect.
+
+### gRPC operation name change
+
+| Request type | v2 name | v3 name |
+| --- | --- | --- |
+| Incoming gRPC | `grpc.request` | `grpc.server` |
+| Outgoing gRPC | `grpc.request` | `grpc.client` |
+
+Update any monitors on `grpc.request` to the appropriate new name.
+
+### `fs` integration removed
+
+The `fs` integration was removed. It was noisy, produced confusing output with streams, and captured errors that were handled higher in the stack. No replacement is provided.
+
+### Scope binding for promises and event emitters
+
+Binding promises and event emitters via `tracer.scope().bind()` is no longer supported. These calls will be silently ignored.
+
+**Bind a `then` handler directly instead:**
+
+```js
+promise.then(tracer.scope().bind(handler))
+```
+
+**Activate a scope around `emit` instead of binding the emitter:**
+
+```js
+tracer.scope().activate(span, () => {
+  emitter.emit('event')
+})
+```
+
+**Bind individual listeners directly:**
+
+```js
+emitter.on('event', tracer.scope().bind(listener, span))
+```
+
+### Removed APIs
+
+The following APIs were deprecated and are now gone:
+
+| Removed API | Replacement |
+| --- | --- |
+| `tracer.currentSpan()` | `tracer.scope().active()` |
+| `tracer.bindEmitter()` | `tracer.scope().bind(listener, span)` |
+
+### CI Visibility: updated entrypoints
+
+<AccordionGroup>
+  <Accordion title="Cypress">
+    `dd-trace/cypress/plugin` and `dd-trace/cypress/support` are removed.
+
+    **Use instead:**
+    - `dd-trace/ci/cypress/plugin`
+    - `dd-trace/ci/cypress/support`
+  </Accordion>
+  <Accordion title="Jest">
+    Using `'dd-trace/ci/jest/env'` as `testEnvironment` is no longer supported.
+
+    **Use instead:** add `-r dd-trace/ci/init` to `NODE_OPTIONS`:
+
+    ```sh
+    NODE_OPTIONS='-r dd-trace/ci/init' yarn test
+    ```
+  </Accordion>
+  <Accordion title="Mocha">
+    Passing `--require dd-trace/ci/init` as a Mocha flag is no longer supported.
+
+    **Use instead:**
+
+    ```sh
+    NODE_OPTIONS='-r dd-trace/ci/init' yarn test
+    ```
+  </Accordion>
+  <Accordion title="Cucumber">
+    Passing `--require-module dd-trace/ci/init` as a `cucumber-js` flag is no longer supported.
+
+    **Use instead:**
+
+    ```sh
+    NODE_OPTIONS='-r dd-trace/ci/init' yarn test
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## v1 → v2
+
+### Configuration options moved to environment variables
+
+The following init options were removed and must now be set via environment variables:
+
+| Removed option | Environment variable |
+| --- | --- |
+| `enabled` | `DD_TRACE_ENABLED=true\|false` |
+| `debug` | `DD_TRACE_DEBUG=true\|false` |
+
+If you were already using the environment variables, no action is needed.
+
+The `scope` option was removed with no replacement.
+
+### Startup logs disabled by default
+
+Startup logs are now off by default. To re-enable them:
+
+```sh
+DD_TRACE_STARTUP_LOGS=true node server.js
+```
+
+### Scope manager removed
+
+`tracer.scopeManager()` is removed. Replace any usage with `tracer.scope()`, which is the documented scope management API:
+
+```js
+// Before
+const scopeManager = tracer.scopeManager()
+
+// After
+const scope = tracer.scope()
+```
+
+### Nested objects as tag values
+
+Support for nested objects as tag values is removed. Only direct (non-nested) properties of an object are added as tags. Add nested properties manually:
+
+```js
+const obj = {
+  a: 'foo',
+  b: { c: 'bar' }
+}
+
+// v1: span.setTag('test', obj) added test.a AND test.b.c
+// v2: span.setTag('test', obj) adds test.a only
+
+span.setTag('test', obj)       // adds test.a
+span.setTag('test.b', obj.b)   // adds test.b.c
+```
+
+Arrays are no longer supported as tag values. Stringify them manually before setting.
+
+### Outgoing request filtering removed
+
+The `blocklist` and `allowlist` options on the `http` integration no longer have any effect for outgoing requests. Filtering is only available for incoming requests.

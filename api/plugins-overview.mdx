@@ -1,0 +1,125 @@
+---
+title: "Plugin Configuration Overview"
+description: "How to configure, enable, and disable dd-trace's automatic instrumentation plugins."
+---
+
+dd-trace ships with 100+ built-in plugins that automatically instrument popular Node.js libraries. Every plugin is enabled by default and requires no code changes to produce spans.
+
+## Configuring a plugin
+
+Use `tracer.use(pluginName, options)` to configure a plugin after calling `init()`:
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.use('express', {
+  service: 'my-web-server',
+  hooks: {
+    request: (span, req, res) => {
+      span.setTag('customer.id', req.headers['x-customer-id'])
+    }
+  }
+})
+```
+
+You can also pass plugin configuration directly in `init()`:
+
+```javascript
+const tracer = require('dd-trace').init({
+  plugins: {
+    express: { service: 'my-web-server' },
+    pg: { service: 'pg-primary' }
+  }
+})
+```
+
+## Common options
+
+All plugins extend the base `Instrumentation` interface and support these options:
+
+<ParamField path="service" type="string">
+  Override the service name for spans produced by this plugin. Defaults to the global service name.
+</ParamField>
+
+<ParamField path="enabled" type="boolean" default="true">
+  Enable or disable the plugin entirely.
+</ParamField>
+
+<ParamField path="measured" type="boolean" default="false">
+  Whether to generate runtime metrics for this integration (requires `runtimeMetrics: true`).
+</ParamField>
+
+## Disabling a plugin
+
+Disable a single plugin:
+
+```javascript
+// Option 1: pass false
+tracer.use('express', false)
+
+// Option 2: use the enabled flag
+tracer.use('express', { enabled: false })
+```
+
+Disable all built-in plugins at startup, then selectively re-enable:
+
+```javascript
+const tracer = require('dd-trace').init({
+  plugins: false  // disable all plugins
+})
+
+tracer.use('express', true)  // re-enable only express
+tracer.use('pg', true)
+```
+
+## Span hooks
+
+Web framework plugins support a `hooks.request` callback that runs just before the request span finishes. Use this to add custom tags:
+
+```javascript
+tracer.use('express', {
+  hooks: {
+    request: (span, req, res) => {
+      if (req.user) {
+        span.setTag('user.id', req.user.id)
+        span.setTag('user.role', req.user.role)
+      }
+      span.setTag('http.route', req.route?.path)
+    }
+  }
+})
+```
+
+<Note>
+Span hooks run synchronously. Avoid expensive or async operations inside hooks.
+</Note>
+
+## Service name mapping
+
+Map a plugin's default service name to a custom name globally with `serviceMapping`:
+
+```javascript
+const tracer = require('dd-trace').init({
+  serviceMapping: {
+    pg: 'orders-db',
+    redis: 'session-cache'
+  }
+})
+```
+
+## Plugin categories
+
+<CardGroup cols={2}>
+  <Card title="Web Frameworks" icon="globe" href="/api/plugins-web">
+    express, fastify, koa, hapi, restify, next, hono
+  </Card>
+  <Card title="Databases" icon="database" href="/api/plugins-databases">
+    pg, mysql, redis, mongodb, elasticsearch, and more
+  </Card>
+  <Card title="Messaging & Queues" icon="envelope" href="/api/plugins-messaging">
+    kafkajs, amqplib, aws-sdk, bullmq, pubsub
+  </Card>
+  <Card title="All Integrations" icon="list" href="/compatibility/integrations">
+    Full list of 100+ supported libraries
+  </Card>
+</CardGroup>

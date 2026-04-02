@@ -1,0 +1,152 @@
+---
+title: "Database Plugins"
+description: "Configuration options for dd-trace's automatic instrumentation of databases and data stores."
+---
+
+Database plugins extend the base `Instrumentation` interface. All support `service`, `enabled`, and `measured`.
+
+## PostgreSQL (pg)
+
+Instruments [node-postgres](https://node-postgres.com/) v4+.
+
+```javascript
+tracer.use('pg', {
+  service: 'orders-db'
+})
+```
+
+<ParamField path="service" type="string">
+  Service name for PostgreSQL spans. Defaults to `postgres`.
+</ParamField>
+
+---
+
+## MySQL (mysql / mysql2)
+
+Instruments [mysql](https://github.com/mysqljs/mysql) and [mysql2](https://github.com/sidorares/node-mysql2).
+
+```javascript
+tracer.use('mysql', {
+  service: 'users-db'
+})
+
+tracer.use('mysql2', {
+  service: 'users-db'
+})
+```
+
+---
+
+## MongoDB (mongodb-core / mongoose)
+
+Instruments [mongodb](https://github.com/mongodb/node-mongodb-native) and [mongoose](https://mongoosejs.com/).
+
+```javascript
+tracer.use('mongodb-core', {
+  service: 'mongo-primary'
+})
+
+tracer.use('mongoose', {
+  service: 'mongo-primary'
+})
+```
+
+---
+
+## Redis (redis / ioredis / iovalkey)
+
+Instruments [redis](https://github.com/redis/node-redis), [ioredis](https://github.com/redis/ioredis), and [iovalkey](https://github.com/valkey-io/iovalkey).
+
+```javascript
+tracer.use('redis', {
+  service: 'session-cache'
+})
+
+tracer.use('ioredis', {
+  service: 'session-cache'
+})
+```
+
+---
+
+## Elasticsearch / OpenSearch
+
+Instruments [@elastic/elasticsearch](https://github.com/elastic/elasticsearch-js) and [@opensearch-project/opensearch](https://github.com/opensearch-project/opensearch-js).
+
+```javascript
+tracer.use('elasticsearch', {
+  service: 'search-cluster'
+})
+
+tracer.use('opensearch', {
+  service: 'search-cluster'
+})
+```
+
+---
+
+## Cassandra
+
+Instruments [cassandra-driver](https://github.com/datastax/nodejs-driver).
+
+```javascript
+tracer.use('cassandra-driver', {
+  service: 'cassandra'
+})
+```
+
+---
+
+## MariaDB
+
+Instruments [mariadb](https://github.com/mariadb-corporation/mariadb-connector-nodejs).
+
+```javascript
+tracer.use('mariadb', {
+  service: 'mariadb'
+})
+```
+
+---
+
+## Memcached
+
+Instruments [memcached](https://github.com/3rd-Eden/memcached).
+
+```javascript
+tracer.use('memcached', {
+  service: 'memcached'
+})
+```
+
+---
+
+## ORM / Query builders
+
+Instruments [Knex](https://knexjs.org/), [Sequelize](https://sequelize.org/), and [Prisma](https://www.prisma.io/).
+
+```javascript
+tracer.use('knex', { service: 'knex' })
+tracer.use('sequelize', { service: 'sequelize' })
+tracer.use('prisma', { service: 'prisma' })
+```
+
+<Note>
+ORM plugins trace at the ORM layer. Underlying database queries also appear as separate spans from the `pg`, `mysql`, or `mongodb-core` plugins. You may want to set `service` consistently for both layers.
+</Note>
+
+---
+
+## Oracle DB
+
+Instruments [oracledb](https://github.com/oracle/node-oracledb).
+
+```javascript
+tracer.use('oracledb', {
+  service: 'oracle'
+})
+```
+
+<Warning>
+`oracledb` is not supported on ARM64 platforms.
+</Warning>

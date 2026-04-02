@@ -1,0 +1,245 @@
+---
+title: "Initialization Options"
+description: "Complete reference for all TracerOptions fields accepted by dd-trace's init() method."
+---
+
+Call `tracer.init()` **before** importing any other library so that instrumentation hooks are installed first. All options are optional — any value left unset falls back to the corresponding environment variable, then to its built-in default.
+
+<Note>
+  Environment variables always take lower precedence than values passed directly to `init()`. To override a value set in code you must remove it from the `init()` call, not just set the env var.
+</Note>
+
+## Quick start
+
+<Tabs>
+  <Tab title="CommonJS">
+    ```javascript
+    // Must be the very first require in your entry point
+    const tracer = require('dd-trace').init({
+      service: 'my-api',
+      env: 'production',
+      version: '1.2.3',
+      hostname: 'localhost',
+      port: 8126,
+      sampleRate: 1.0,
+      logInjection: true,
+      startupLogs: true,
+      tags: { team: 'platform' },
+    })
+    ```
+  </Tab>
+  <Tab title="TypeScript">
+    ```typescript
+    // Must be the very first import in your entry point
+    import tracer from 'dd-trace'
+
+    tracer.init({
+      service: 'my-api',
+      env: 'production',
+      version: '1.2.3',
+      hostname: 'localhost',
+      port: 8126,
+      sampleRate: 1.0,
+      logInjection: true,
+      startupLogs: true,
+      tags: { team: 'platform' },
+    })
+
+    export default tracer
+    ```
+  </Tab>
+</Tabs>
+
+## Core identity options
+
+<ParamField path="service" type="string">
+  The service name reported for all spans. If omitted, the tracer tries to infer it from `package.json`, then from the cloud-function environment variables `AWS_LAMBDA_FUNCTION_NAME`, `K_SERVICE`, or `WEBSITE_SITE_NAME`.
+
+  **Env var:** `DD_SERVICE`
+</ParamField>
+
+<ParamField path="env" type="string">
+  The deployment environment (e.g. `prod`, `staging`, `dev`). Attached as the `env` tag on every span.
+
+  **Env var:** `DD_ENV`
+</ParamField>
+
+<ParamField path="version" type="string">
+  The application version. If omitted, the tracer tries to read `version` from `package.json`.
+
+  **Env var:** `DD_VERSION`
+</ParamField>
+
+<ParamField path="tags" type="object">
+  Key-value pairs that are attached as tags to every span produced by the tracer. Merges with tags set via `DD_TAGS`.
+
+  **Env var:** `DD_TAGS`, `OTEL_RESOURCE_ATTRIBUTES`
+
+  ```javascript
+  tracer.init({
+    tags: {
+      team: 'backend',
+      datacenter: 'us-east-1',
+    },
+  })
+  ```
+</ParamField>
+
+## Agent connection options
+
+<ParamField path="hostname" type="string" default="127.0.0.1">
+  The hostname of the Datadog Agent the tracer sends spans to.
+
+  **Env var:** `DD_AGENT_HOST`
+</ParamField>
+
+<ParamField path="port" type="number | string" default="8126">
+  The port of the Datadog Agent.
+
+  **Env var:** `DD_TRACE_AGENT_PORT`
+</ParamField>
+
+<ParamField path="url" type="string">
+  The full URL of the trace intake endpoint (e.g. `http://localhost:8126`). When set, takes priority over `hostname` and `port`.
+
+  **Env var:** `DD_TRACE_AGENT_URL`
+</ParamField>
+
+<Tip>
+  Use `url` instead of `hostname` + `port` when you need to connect over a Unix domain socket: `url: 'unix:///var/run/datadog/apm.socket'`.
+</Tip>
+
+## Sampling options
+
+<ParamField path="sampleRate" type="number">
+  Global head-based sample rate applied to all traces. Must be a value between `0.0` (drop all) and `1.0` (keep all). Defaults to agent-controlled sampling when not set.
+
+  **Env var:** `DD_TRACE_SAMPLE_RATE`
+</ParamField>
+
+<ParamField path="rateLimit" type="number" default="100">
+  Maximum number of traces per second sent from the tracer to the agent, across all sampling rules. Acts as a ceiling so a high `sampleRate` cannot flood the agent.
+
+  **Env var:** `DD_TRACE_RATE_LIMIT`
+</ParamField>
+
+<ParamField path="samplingRules" type="SamplingRule[]" default="[]">
+  Array of per-service or per-operation sampling rules evaluated before the global `sampleRate`. Each rule is an object with optional `service` and `name` regex fields and a required `sampleRate`.
+
+  **Env var:** `DD_TRACE_SAMPLING_RULES`
+
+  See [Trace Sampling](/configuration/sampling) for full examples.
+</ParamField>
+
+<ParamField path="spanSamplingRules" type="SpanSamplingRule[]" default="[]">
+  Rules for single-span ingestion — keeps individual spans even when the enclosing trace is dropped. Each rule accepts `service`, `name`, `sampleRate`, and `maxPerSecond`.
+
+  **Env var:** `DD_SPAN_SAMPLING_RULES`, `DD_SPAN_SAMPLING_RULES_FILE`
+</ParamField>
+
+## Observability options
+
+<ParamField path="logInjection" type="boolean" default="true">
+  Injects `dd.trace_id`, `dd.span_id`, `dd.service`, `dd.env`, and `dd.version` fields into log records, enabling log-to-trace correlation in Datadog.
+
+  **Env var:** `DD_LOGS_INJECTION`
+
+  <Note>
+    Requires a supported logging library (winston, bunyan, pino, etc.). Correlation fields are injected automatically when log injection is enabled.
+  </Note>
+</ParamField>
+
+<ParamField path="reportHostname" type="boolean" default="false">
+  Attaches the host machine's hostname to every span. Useful when the agent runs on a different host and cannot determine it automatically.
+
+  **Env var:** `DD_TRACE_REPORT_HOSTNAME`
+</ParamField>
+
+<ParamField path="startupLogs" type="boolean" default="false">
+  Emits a diagnostic summary at startup listing the active configuration and the agent connection status.
+
+  **Env var:** `DD_TRACE_STARTUP_LOGS`
+</ParamField>
+
+<ParamField path="runtimeMetrics" type="boolean | object" default="false">
+  Enables runtime metrics collection (CPU, memory, event loop lag, GC). Can be a boolean or an object with fine-grained controls:
+
+  - `enabled` (`boolean`) — master switch, maps to `DD_RUNTIME_METRICS_ENABLED`
+  - `gc` (`boolean`) — GC metrics, maps to `DD_RUNTIME_METRICS_GC_ENABLED`
+  - `eventLoop` (`boolean`) — event loop metrics, maps to `DD_RUNTIME_METRICS_EVENT_LOOP_ENABLED`
+
+  **Env var:** `DD_RUNTIME_METRICS_ENABLED`
+</ParamField>
+
+## Debugging options
+
+<ParamField path="debug" type="boolean" default="false">
+  Enables debug-level logging from the tracer itself. Logs are written via `logger` if supplied, or to `console`.
+
+  **Env var:** `DD_TRACE_DEBUG`
+
+  <Warning>
+    Debug logging is verbose. Only enable in development or for troubleshooting in production — never leave it on permanently.
+  </Warning>
+</ParamField>
+
+<ParamField path="logger" type="object">
+  A custom logger object the tracer will use instead of `console`. Must implement `error(err)`, `warn(message)`, `info(message)`, and `debug(message)`.
+
+  ```javascript
+  const bunyan = require('bunyan')
+  const log = bunyan.createLogger({ name: 'dd-trace', level: 'trace' })
+
+  process.env.DD_TRACE_DEBUG = 'true'
+
+  const tracer = require('dd-trace').init({
+    logger: {
+      error: err  => log.error(err),
+      warn:  msg  => log.warn(msg),
+      info:  msg  => log.info(msg),
+      debug: msg  => log.trace(msg),
+    },
+  })
+  ```
+</ParamField>
+
+<ParamField path="logLevel" type="'debug' | 'info' | 'warn' | 'error'" default="'debug'">
+  Minimum severity level emitted when debug logging is enabled.
+
+  **Env var:** `DD_TRACE_LOG_LEVEL`
+</ParamField>
+
+## Plugin options
+
+<ParamField path="plugins" type="boolean" default="true">
+  Whether to load all built-in instrumentation plugins automatically. Set to `false` to disable every plugin and enable them individually with `tracer.use()`.
+
+  <Warning>
+    `plugins: false` is deprecated. To disable a specific integration, use the `DD_TRACE_<INTEGRATION>_ENABLED=false` environment variable instead.
+  </Warning>
+</ParamField>
+
+## Security options
+
+<ParamField path="appsec" type="boolean | AppSecOptions" default="false">
+  Enables Datadog Application Security Management (ASM). Pass `true` as a shorthand for `{ enabled: true }`, or an object for granular control.
+
+  **Env var:** `DD_APPSEC_ENABLED`
+
+  ```javascript
+  tracer.init({
+    appsec: {
+      enabled: true,
+      rateLimit: 100, // max attack traces/second
+    },
+  })
+  ```
+</ParamField>
+
+## Profiling options
+
+<ParamField path="profiling" type="boolean" default="false">
+  Enables the Datadog Continuous Profiler. Produces CPU and heap profiles sent to the Datadog backend.
+
+  **Env var:** `DD_PROFILING_ENABLED`
+</ParamField>

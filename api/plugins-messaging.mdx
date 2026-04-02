@@ -1,0 +1,151 @@
+---
+title: "Messaging & Queue Plugins"
+description: "Configuration options for dd-trace's automatic instrumentation of message queues and event streaming."
+---
+
+Messaging plugins instrument producers and consumers, propagating trace context across service boundaries through message headers.
+
+## kafkajs
+
+Instruments [KafkaJS](https://kafka.js.org/) v1+. Traces both producer `send` and consumer `run` calls.
+
+```javascript
+tracer.use('kafkajs', {
+  service: 'kafka'
+})
+```
+
+<ParamField path="service" type="string">
+  Service name prefix for Kafka spans. Defaults to `kafka`.
+</ParamField>
+
+---
+
+## amqplib
+
+Instruments [amqplib](https://github.com/amqp-node/amqplib) (RabbitMQ). Traces channel publish and subscribe operations.
+
+```javascript
+tracer.use('amqplib', {
+  service: 'rabbitmq'
+})
+```
+
+---
+
+## amqp10
+
+Instruments [node-amqp10](https://github.com/noodlefrenzy/node-amqp10) (AMQP 1.0 / Azure Service Bus).
+
+```javascript
+tracer.use('amqp10', {
+  service: 'amqp'
+})
+```
+
+---
+
+## rhea
+
+Instruments [rhea](https://github.com/amqp/rhea) AMQP 1.0 client.
+
+```javascript
+tracer.use('rhea', {
+  service: 'rhea'
+})
+```
+
+---
+
+## bullmq
+
+Instruments [BullMQ](https://bullmq.io/) v1+. Traces job queuing and processing.
+
+```javascript
+tracer.use('bullmq', {
+  service: 'job-queue'
+})
+```
+
+---
+
+## google-cloud-pubsub
+
+Instruments [@google-cloud/pubsub](https://github.com/googleapis/nodejs-pubsub).
+
+```javascript
+tracer.use('google-cloud-pubsub', {
+  service: 'pubsub'
+})
+```
+
+---
+
+## aws-sdk
+
+Instruments the [AWS SDK v2 and v3](https://aws.amazon.com/sdk-for-javascript/) for services including SQS, SNS, Kinesis, DynamoDB, Lambda, S3, and many more.
+
+```javascript
+tracer.use('aws-sdk', {
+  service: 'aws',
+  batchPropagationEnabled: false,
+  hooks: {
+    request: (span, response) => {
+      span.setTag('aws.request.id', response?.requestId)
+    }
+  }
+})
+```
+
+<ParamField path="batchPropagationEnabled" type="boolean" default="false">
+  Inject trace context into all messages during batch SQS, Kinesis, and SNS send operations. Default behavior injects only into the first message.
+</ParamField>
+
+<ParamField path="hooks.request" type="function">
+  Callback executed just before an AWS span finishes. Receives `(span, response)`.
+</ParamField>
+
+You can enable or disable individual AWS services:
+
+```javascript
+tracer.use('aws-sdk', {
+  // Disable DynamoDB tracing but keep everything else
+  dynamodb: false,
+
+  // Configure SQS producer and consumer separately
+  sqs: {
+    producer: { service: 'sqs-producer' },
+    consumer: { service: 'sqs-consumer' }
+  }
+})
+```
+
+---
+
+## Azure Service Bus
+
+Instruments [@azure/service-bus](https://github.com/Azure/azure-sdk-for-js/tree/main/sdk/servicebus/service-bus).
+
+```javascript
+tracer.use('azure-service-bus', {
+  service: 'service-bus'
+})
+```
+
+---
+
+## Azure Event Hubs
+
+Instruments [@azure/event-hubs](https://github.com/Azure/azure-sdk-for-js/tree/main/sdk/eventhub/event-hubs).
+
+```javascript
+tracer.use('azure-event-hubs', {
+  service: 'event-hubs'
+})
+```
+
+---
+
+<Tip>
+For distributed tracing across services, dd-trace automatically injects trace context into message headers when producing and extracts it when consuming. This works out of the box for all supported messaging plugins.
+</Tip>

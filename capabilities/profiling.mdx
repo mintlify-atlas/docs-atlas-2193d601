@@ -1,0 +1,85 @@
+---
+title: "Continuous Profiler"
+description: "Collect CPU, wall time, and heap profiles from your Node.js application and view them in Datadog."
+keywords: ["profiling", "cpu", "heap", "wall time", "dd-trace", "node.js"]
+---
+
+The continuous profiler collects low-overhead profiles from your running application and sends them to Datadog, where you can correlate them with traces to identify hot code paths and memory bottlenecks.
+
+## What gets profiled
+
+| Profile type | Description |
+|---|---|
+| Wall time | Time spent in each function, including I/O wait |
+| CPU time | Time the CPU was actively executing each function |
+| Heap space | Live heap objects sampled at allocation time |
+
+The wall and heap (space) profilers are enabled by default. CPU profiling requires sampling contexts, which are available on Linux and macOS but not on Windows.
+
+## Setup
+
+<Steps>
+  <Step title="Install dd-trace">
+    <CodeGroup>
+      ```bash npm
+      npm install dd-trace
+      ```
+      ```bash yarn
+      yarn add dd-trace
+      ```
+    </CodeGroup>
+  </Step>
+  <Step title="Enable the profiler">
+    Set the environment variable before starting your process:
+
+    ```bash
+    DD_PROFILING_ENABLED=true node server.js
+    ```
+
+    Or enable it programmatically in your tracer init:
+
+    ```javascript
+    require('dd-trace').init({
+      profiling: true,
+    })
+    ```
+
+    <Note>
+      `init()` must be called before any other `require` statements to ensure proper instrumentation.
+    </Note>
+  </Step>
+  <Step title="Verify profiles are being sent">
+    Start your application and generate some traffic. Profiles are uploaded every ~65 seconds. After a minute or two, navigate to **APM > Profiles** in Datadog to confirm profiles are arriving.
+  </Step>
+</Steps>
+
+## Node.js version support
+
+The profiler requires Node.js 14 or later. Sampling context features (CPU profiling, code hotspots, endpoint collection, timeline view) require Linux or macOS — they are not available on Windows.
+
+<Tip>
+  On Node.js 22.9+ you can enable async context frames with `--experimental-async-context-frame` for richer async stack traces in the timeline view.
+</Tip>
+
+## Key environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_PROFILING_ENABLED` | `false` | Enable the profiler |
+| `DD_PROFILING_HEAP_ENABLED` | `true` | Enable heap (space) profiling |
+| `DD_PROFILING_WALLTIME_ENABLED` | `true` | Enable wall time profiling |
+| `DD_PROFILING_CPU_ENABLED` | platform-dependent | Enable CPU profiling |
+| `DD_PROFILING_TIMELINE_ENABLED` | platform-dependent | Enable timeline view |
+| `DD_PROFILING_UPLOAD_PERIOD` | `65` (seconds) | How often profiles are uploaded |
+
+## Performance impact
+
+The profiler is designed for production use. Overhead is typically under 2% CPU. Heap sampling defaults to one sample per 512 KB of allocation, which keeps memory overhead negligible.
+
+<Warning>
+  OOM monitoring (`DD_PROFILING_EXPERIMENTAL_OOM_MONITORING_ENABLED`) is experimental and disabled by default on Windows.
+</Warning>
+
+## Viewing profiles
+
+Open **APM > Profiles** in Datadog. Use the flame graph to identify which functions consume the most CPU or allocate the most memory. Switch between profile types using the dropdown in the top-left corner.

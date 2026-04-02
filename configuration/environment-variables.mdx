@@ -1,0 +1,111 @@
+---
+title: "Environment Variables"
+description: "Reference for all DD_* environment variables supported by dd-trace-js, with defaults and descriptions."
+---
+
+Environment variables are the recommended way to configure `dd-trace` in containerised and serverless environments because they decouple configuration from code. They are read once at startup when `tracer.init()` is called.
+
+<Note>
+  Values passed directly to `init()` always take precedence over environment variables. If you set a value in both places, the programmatic value wins.
+</Note>
+
+## Core identification
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_SERVICE` | Package name or `node` | The service name reported for all spans. Also accepts `OTEL_SERVICE_NAME`. |
+| `DD_ENV` | _(none)_ | Deployment environment tag (e.g. `prod`, `staging`). Attached to every span. |
+| `DD_VERSION` | Package version | Application version tag. Falls back to `version` in `package.json`. |
+| `DD_TAGS` | _(none)_ | Comma-separated global tags applied to every span. Format: `key1:val1,key2:val2`. Also accepts `OTEL_RESOURCE_ATTRIBUTES`. |
+
+## Agent connection
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_AGENT_HOST` | `127.0.0.1` | Hostname of the Datadog Agent. |
+| `DD_TRACE_AGENT_PORT` | `8126` | TCP port of the Datadog Agent trace intake. |
+| `DD_TRACE_AGENT_URL` | _(none)_ | Full URL of the trace intake, e.g. `http://localhost:8126` or `unix:///var/run/datadog/apm.socket`. Takes priority over `DD_AGENT_HOST` + `DD_TRACE_AGENT_PORT` when set. |
+
+## Sampling
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_TRACE_SAMPLE_RATE` | _(agent-controlled)_ | Global head-based sample rate. Decimal between `0.0` and `1.0`. |
+| `DD_TRACE_RATE_LIMIT` | `100` | Maximum traces per second forwarded from the tracer to the agent. Applies on top of all sampling rules. |
+| `DD_TRACE_SAMPLING_RULES` | `[]` | JSON array of per-service / per-operation sampling rules. See [Trace Sampling](/configuration/sampling). |
+| `DD_SPAN_SAMPLING_RULES` | `[]` | JSON array of single-span sampling rules for spans inside dropped traces. |
+| `DD_SPAN_SAMPLING_RULES_FILE` | _(none)_ | Path to a JSON file containing span sampling rules (alternative to `DD_SPAN_SAMPLING_RULES`). |
+
+## Diagnostics and debugging
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_TRACE_DEBUG` | `false` | Enables verbose debug logging from the tracer. Output goes to `console` (or a custom `logger`). |
+| `DD_TRACE_LOG_LEVEL` | `debug` | Minimum log level emitted when debug logging is enabled. One of `debug`, `info`, `warn`, `error`. |
+| `DD_TRACE_STARTUP_LOGS` | `false` | Prints a diagnostic configuration summary and agent connectivity check at startup. |
+
+<Warning>
+  `DD_TRACE_DEBUG=true` is verbose and can affect performance. Use it only during development or for short-lived troubleshooting sessions.
+</Warning>
+
+## Log correlation
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_LOGS_INJECTION` | `true` | Automatically injects `dd.trace_id`, `dd.span_id`, `dd.service`, `dd.env`, and `dd.version` into log records from supported logging libraries (winston, bunyan, pino, etc.). |
+
+## Runtime metrics
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_RUNTIME_METRICS_ENABLED` | `false` | Collects Node.js runtime metrics (CPU, memory, GC, event loop lag) and sends them to DogStatsD. |
+| `DD_RUNTIME_METRICS_GC_ENABLED` | `false` | Enables GC-specific runtime metrics. Requires `DD_RUNTIME_METRICS_ENABLED=true`. |
+| `DD_RUNTIME_METRICS_EVENT_LOOP_ENABLED` | `false` | Enables event loop latency metrics. Requires `DD_RUNTIME_METRICS_ENABLED=true`. |
+
+## Continuous Profiler
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_PROFILING_ENABLED` | `false` | Enables the Datadog Continuous Profiler. Captures CPU and heap profiles at regular intervals. |
+
+## Application Security Management
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_APPSEC_ENABLED` | `false` | Enables Datadog ASM (Application Security Management). Detects and blocks common web attacks. |
+| `DD_APPSEC_RULES` | _(built-in)_ | Path to a custom WAF rules file. |
+| `DD_APPSEC_TRACE_RATE_LIMIT` | `100` | Maximum number of attack traces forwarded per second. |
+
+## Propagation
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_TRACE_PROPAGATION_STYLE` | `datadog,tracecontext` | Comma-separated list of context propagation formats used for both inject and extract. Valid values: `datadog`, `tracecontext`, `b3`, `b3 single header`, `none`. |
+| `DD_TRACE_PROPAGATION_STYLE_INJECT` | _(same as above)_ | Propagation formats used only when injecting context into outgoing requests. |
+| `DD_TRACE_PROPAGATION_STYLE_EXTRACT` | _(same as above)_ | Propagation formats tried, in order, when extracting context from incoming requests. |
+
+## Telemetry
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_INSTRUMENTATION_TELEMETRY_ENABLED` | `true` | Enables instrumentation telemetry, which reports library usage data to Datadog. |
+
+## Complete example
+
+```bash
+DD_SERVICE=payment-service \
+DD_ENV=production \
+DD_VERSION=3.1.0 \
+DD_AGENT_HOST=datadog-agent \
+DD_TRACE_AGENT_PORT=8126 \
+DD_TRACE_SAMPLE_RATE=0.5 \
+DD_TRACE_RATE_LIMIT=200 \
+DD_LOGS_INJECTION=true \
+DD_RUNTIME_METRICS_ENABLED=true \
+DD_TRACE_STARTUP_LOGS=true \
+node server.js
+```
+
+<Tip>
+  In Kubernetes, inject these variables as environment variables from a `ConfigMap` or via the Datadog Admission Controller, which can inject `DD_SERVICE`, `DD_ENV`, `DD_VERSION`, and `DD_AGENT_HOST` automatically from pod labels.
+</Tip>

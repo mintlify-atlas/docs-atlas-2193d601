@@ -1,0 +1,101 @@
+---
+title: "Serverless & Lambda"
+description: "Use dd-trace in serverless environments including AWS Lambda, Azure Functions, and Google Cloud Functions."
+keywords: ["serverless", "lambda", "aws", "azure functions", "google cloud functions", "dd-trace"]
+---
+
+dd-trace runs in serverless environments and automatically detects the platform from well-known environment variables. For AWS Lambda, Datadog also maintains the [`datadog-lambda-js`](https://github.com/DataDog/datadog-lambda-js) package, which wraps your handler and adds Lambda-specific instrumentation on top of dd-trace.
+
+## Platform detection
+
+dd-trace detects the following environments automatically, without any extra configuration:
+
+| Platform | Detected via |
+|---|---|
+| AWS Lambda | `AWS_LAMBDA_FUNCTION_NAME` |
+| Azure Functions | `FUNCTIONS_EXTENSION_VERSION` + `FUNCTIONS_WORKER_RUNTIME` |
+| Google Cloud Functions (v1) | `FUNCTION_NAME` + `GCP_PROJECT` |
+| Google Cloud Run / Cloud Functions (v2) | `K_SERVICE` + `FUNCTION_TARGET` |
+
+When running inside a serverless environment, dd-trace adjusts its behavior automatically — for example, the profiler skips writing `functionname` tags only when `AWS_LAMBDA_FUNCTION_NAME` is set.
+
+## Using dd-trace directly on Lambda
+
+<Steps>
+  <Step title="Install dd-trace">
+    <CodeGroup>
+      ```bash npm
+      npm install dd-trace
+      ```
+      ```bash yarn
+      yarn add dd-trace
+      ```
+    </CodeGroup>
+  </Step>
+  <Step title="Initialize before your handler code">
+    Add a dedicated init file and set it as the Lambda entry point, or require it at the top of your handler:
+
+    ```javascript
+    // tracer.js — loaded before handler.js
+    require('dd-trace').init()
+    ```
+
+    Set your function's handler to `tracer.handler` and re-export from `handler.js`, or use `NODE_OPTIONS`:
+
+    ```bash
+    NODE_OPTIONS="-r ./tracer" node handler.js
+    ```
+  </Step>
+  <Step title="Set required environment variables in Lambda">
+    ```bash
+    DD_SERVICE=my-lambda-function
+    DD_ENV=prod
+    DD_VERSION=1.0.0
+    DD_TRACE_ENABLED=true
+    ```
+
+    To send traces without a sidecar agent, enable agentless mode:
+
+    ```bash
+    DD_TRACE_AGENTLESS=true
+    DD_API_KEY=<your-api-key>
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  For most Lambda use cases, the [`datadog-lambda-js`](https://github.com/DataDog/datadog-lambda-js) package provides a higher-level integration including cold start tagging, enhanced metrics, and automatic log/trace correlation. dd-trace alone is sufficient if you only need distributed tracing.
+</Note>
+
+## Azure Functions
+
+Azure Functions are detected when both `FUNCTIONS_EXTENSION_VERSION` and `FUNCTIONS_WORKER_RUNTIME` are present. The Flex Consumption plan is additionally identified by `WEBSITE_SKU=FlexConsumption`.
+
+Initialize dd-trace in your function app the same way as any Node.js app:
+
+```javascript
+// index.js (entry point)
+require('dd-trace').init()
+
+module.exports = async function (context, req) {
+  // your function logic
+}
+```
+
+The service name defaults to `WEBSITE_SITE_NAME` if set; otherwise it falls back to `name` in `package.json`.
+
+## Cold starts
+
+dd-trace initialization adds a small amount of latency on cold starts. To minimize this, avoid loading unnecessary plugins by using the `plugins` option:
+
+```javascript
+require('dd-trace').init({
+  plugins: false, // disable all auto-instrumentation
+})
+```
+
+Then enable only the integrations your function actually uses.
+
+<Warning>
+  Avoid enabling the continuous profiler (`DD_PROFILING_ENABLED`) in Lambda. Profiles are uploaded every ~65 seconds, which does not align well with short-lived function invocations.
+</Warning>

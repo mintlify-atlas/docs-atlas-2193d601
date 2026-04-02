@@ -1,0 +1,202 @@
+---
+title: "Auto-instrumentation"
+description: "How dd-trace automatically instruments Node.js libraries and frameworks using a plugin system built on diagnostic channels and module hooking."
+---
+
+dd-trace instruments popular Node.js libraries **without requiring any code changes** in your application. When you call `require('dd-trace').init()` before importing other modules, the tracer hooks into Node.js's module loading system and wraps the targeted libraries automatically.
+
+## How it works
+
+Auto-instrumentation relies on two mechanisms working together:
+
+### Module hooking
+
+dd-trace uses [import-in-the-middle (iitm)](https://github.com/DataDog/import-in-the-middle) and [require-in-the-middle (ritm)](https://github.com/DataDog/require-in-the-middle) to intercept module loads. When your code imports a supported library, the hook runs before the module is returned to your code. The hook patches the module's exports — a technique known as **monkey-patching** — to wrap key methods with span-creation logic.
+
+### Diagnostic channels
+
+Instrumentation code in `packages/datadog-instrumentations/` publishes events on Node.js [diagnostic channels](https://nodejs.org/api/diagnostics_channel.html) (`dc-polyfill`). Plugin code in `packages/datadog-plugin-*/` subscribes to these channels and creates spans in response.
+
+```javascript
+// Inside an instrumentation (simplified)
+const { channel } = require('../helpers/instrument')
+
+const startCh  = channel('apm:express:request:start')
+const finishCh = channel('apm:express:request:finish')
+const errorCh  = channel('apm:express:request:error')
+
+// Wrap the Express handler
+function wrapLayer (layer) {
+  const original = layer.handle
+  layer.handle = function (req, res, next) {
+    startCh.publish({ req, res })
+    // ... finish/error channels published in response lifecycle
+    return original.apply(this, arguments)
+  }
+}
+```
+
+<Note>
+The instrumentation layer and the plugin layer are intentionally separated. Instrumentations are library-specific wrappers; plugins implement the Datadog-specific span creation logic on top of them.
+</Note>
+
+## The plugin system
+
+Every supported library has a corresponding **plugin**. All built-in plugins are enabled by default. Plugins live under `packages/datadog-plugin-<name>/` and are registered in `packages/dd-trace/src/plugins/index.js`.
+
+### Enabling and disabling plugins
+
+<Warning>
+Disabling plugins can have unexpected side effects, such as broken context propagation or missing spans in distributed traces. Disable only when necessary.
+</Warning>
+
+```javascript
+const tracer = require('dd-trace').init({
+  // Disable a plugin via environment variable (preferred):
+  // DD_TRACE_EXPRESS_ENABLED=false
+})
+```
+
+You can also disable a plugin programmatically by passing `false` to `tracer.use()`:
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.use('express', false)   // disable the express plugin
+tracer.use('pg', false)        // disable the pg plugin
+```
+
+### Configuring plugins
+
+Pass a configuration object to `tracer.use()` to customize plugin behaviour. Configuration passed here takes precedence over environment variables.
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Configure the pg (PostgreSQL) plugin
+tracer.use('pg', {
+  service: 'pg-primary',          // override the service name for all pg spans
+  dbmPropagationMode: 'full',     // enable Database Monitoring propagation
+})
+
+// Configure the express plugin
+tracer.use('express', {
+  service: 'web-frontend',
+  validateStatus: (code) => code < 500,  // only flag 5xx as errors
+  blocklist: ['/healthz', '/readyz'],    // don't trace these paths
+})
+```
+
+<Tip>
+Call `tracer.use()` immediately after `require('dd-trace').init()`, before importing the library you are configuring. Once the library is loaded, plugin configuration may not take full effect.
+</Tip>
+
+### Available plugins
+
+dd-trace ships with plugins for over 80 libraries. A selection of commonly used ones:
+
+<CardGroup cols={2}>
+  <Card title="Web frameworks" icon="globe">
+    `express`, `fastify`, `hapi`, `koa`, `hono`, `restify`, `connect`, `next`
+  </Card>
+  <Card title="Databases" icon="database">
+    `pg`, `mysql`, `mysql2`, `mongodb-core`, `mongoose`, `redis`, `ioredis`, `elasticsearch`
+  </Card>
+  <Card title="Message queues" icon="envelope">
+    `kafkajs`, `amqplib`, `bullmq`, `google-cloud-pubsub`, `aws-sdk`
+  </Card>
+  <Card title="HTTP & gRPC" icon="plug">
+    `http`, `http2`, `fetch`, `undici`, `grpc`
+  </Card>
+</CardGroup>
+
+## Span hooks
+
+Span hooks let you modify spans that are created by the auto-instrumentation layer — for example, to attach business-relevant tags from the request or response. Each hook receives the span as its first argument and library-specific context as additional arguments.
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Attach a customer ID from the query string to every Express request span
+tracer.use('express', {
+  hooks: {
+    request: (span, req, res) => {
+      if (req.query.customerId) {
+        span.setTag('customer.id', req.query.customerId)
+      }
+      span.setTag('http.route', req.route?.path)
+    }
+  }
+})
+```
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Tag PostgreSQL spans with the query plan hash for slow-query analysis
+tracer.use('pg', {
+  hooks: {
+    query: (span, query) => {
+      span.setTag('db.statement', query.text)
+    }
+  }
+})
+```
+
+<Note>
+Span hooks are currently available for web framework plugins. Check the individual plugin documentation for which hooks each integration supports.
+</Note>
+
+## Example: configuring Express and pg together
+
+```javascript
+// IMPORTANT: init dd-trace before importing any other module
+const tracer = require('dd-trace').init({
+  service: 'my-api',
+  env: 'production',
+  logInjection: true,
+})
+
+tracer.use('express', {
+  service: 'my-api',
+  blocklist: ['/health'],
+  hooks: {
+    request: (span, req) => {
+      span.setTag('user.id', req.user?.id)
+      span.setTag('tenant.id', req.headers['x-tenant-id'])
+    }
+  }
+})
+
+tracer.use('pg', {
+  service: 'pg-cluster',
+  dbmPropagationMode: 'full',
+})
+
+// Now import your application modules
+const express = require('express')
+const { Pool } = require('pg')
+
+const app = express()
+const pool = new Pool({ connectionString: process.env.DATABASE_URL })
+
+app.get('/users/:id', async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [req.params.id])
+  res.json(rows[0])
+})
+
+app.listen(3000)
+```
+
+Every `GET /users/:id` request will automatically produce an Express span and a nested `pg.query` span, wired together in a single trace, without any explicit span creation in your handler.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Manual instrumentation" icon="pen" href="/concepts/manual-instrumentation">
+    Add spans to code that auto-instrumentation cannot reach.
+  </Card>
+  <Card title="Context propagation" icon="arrows-left-right" href="/concepts/context-propagation">
+    How trace context flows across services automatically.
+  </Card>
+</CardGroup>

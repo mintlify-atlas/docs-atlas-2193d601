@@ -1,0 +1,119 @@
+---
+title: "Application Security"
+description: "Detect and block application-layer attacks in your Node.js service using dd-trace's built-in WAF."
+keywords: ["appsec", "waf", "security", "injection", "xss", "blocking", "dd-trace"]
+---
+
+Application Security (AppSec) instruments your Node.js application to detect common attack patterns in real time. It uses a built-in Web Application Firewall (WAF) powered by Datadog's rule engine, and can optionally block malicious requests before they reach your application code.
+
+## What it detects
+
+- SQL, NoSQL, shell, and LDAP injection
+- Cross-site scripting (XSS)
+- Path traversal and local file inclusion
+- Server-side request forgery (SSRF)
+- Remote code execution attempts
+- GraphQL injection (with `blockedTemplateGraphql`)
+- Runtime Application Self-Protection (RASP) events — enabled by default when AppSec is on
+
+## Setup
+
+<Steps>
+  <Step title="Enable AppSec">
+    Set the environment variable:
+
+    ```bash
+    DD_APPSEC_ENABLED=true node server.js
+    ```
+
+    Or pass the option to `init()`:
+
+    ```javascript
+    require('dd-trace').init({
+      appsec: true,
+    })
+    ```
+
+    For fine-grained control, pass an object:
+
+    ```javascript
+    require('dd-trace').init({
+      appsec: {
+        enabled: true,
+        blockedTemplateHtml: './templates/blocked.html',
+        blockedTemplateJson: './templates/blocked.json',
+      },
+    })
+    ```
+  </Step>
+  <Step title="Verify detection is working">
+    Send a test request with a known attack payload, for example:
+
+    ```bash
+    curl "http://localhost:3000/search?q=1'%20OR%20'1'='1"
+    ```
+
+    Check **Security > Application Security** in Datadog for the detected event.
+  </Step>
+</Steps>
+
+## Blocking mode
+
+When a request matches a WAF rule, AppSec can return a blocking response instead of passing the request to your handler. Blocking is controlled remotely via Datadog's Remote Configuration, or you can return custom templates using `DD_APPSEC_HTTP_BLOCKED_TEMPLATE_HTML` and `DD_APPSEC_HTTP_BLOCKED_TEMPLATE_JSON`.
+
+## User tracking
+
+Track login events to detect credential stuffing and account takeover attacks.
+
+```javascript
+const tracer = require('dd-trace')
+
+// On successful login
+tracer.appsec.trackUserLoginSuccessEvent(
+  { id: 'user-123', email: 'alice@example.com' },
+  { role: 'admin' } // optional metadata
+)
+
+// On failed login
+tracer.appsec.trackUserLoginFailureEvent(
+  'alice@example.com', // userId / login
+  true,                // userExists
+  { reason: 'bad_password' }
+)
+
+// Associate the current request with a user
+tracer.appsec.setUser({ id: 'user-123', email: 'alice@example.com' })
+```
+
+<Note>
+  `trackUserLoginSuccessEvent` and `trackUserLoginFailureEvent` are the v1 API. The v2 API is available on `tracer.appsec.eventTrackingV2` and accepts a `login` string as the first argument rather than a user object.
+</Note>
+
+You can also track arbitrary business-logic events:
+
+```javascript
+tracer.appsec.trackCustomEvent('checkout.completed', { amount: 99.99 })
+```
+
+## User blocking
+
+Check whether a user should be blocked before processing their request:
+
+```javascript
+const isBlocked = tracer.appsec.isUserBlocked({ id: 'user-123' })
+if (isBlocked) {
+  tracer.appsec.blockRequest(req, res)
+  return
+}
+```
+
+## Key environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `DD_APPSEC_ENABLED` | `false` | Enable AppSec |
+| `DD_APPSEC_RULES` | built-in | Path to a custom rules JSON file |
+| `DD_APPSEC_TRACE_RATE_LIMIT` | `100` | Max attack traces per second |
+| `DD_APPSEC_WAF_TIMEOUT` | `5000` (µs) | Max WAF execution time per request |
+| `DD_APPSEC_RASP_ENABLED` | `true` | Enable Runtime Application Self-Protection |
+| `DD_APPSEC_AUTO_USER_INSTRUMENTATION_MODE` | `identification` | User tracking mode (`identification`, `anonymous`, `disabled`) |

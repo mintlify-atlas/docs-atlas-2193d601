@@ -1,0 +1,173 @@
+---
+title: "Web Framework Plugins"
+description: "Configuration options for dd-trace's automatic instrumentation of Node.js web frameworks."
+---
+
+All web framework plugins extend `HttpServer` and support the common options (`service`, `enabled`, `measured`) plus request hooks and query string obfuscation.
+
+## Common web server options
+
+<ParamField path="service" type="string">
+  Override the service name for HTTP server spans.
+</ParamField>
+
+<ParamField path="hooks.request" type="function">
+  Callback executed just before the request span finishes. Receives `(span, req, res)`.
+</ParamField>
+
+<ParamField path="middleware" type="boolean" default="true">
+  Whether to create spans for individual middleware functions.
+</ParamField>
+
+<ParamField path="validateStatus" type="(code: number) => boolean">
+  Determines whether a response status code is an error. Default: `code => code < 500`.
+</ParamField>
+
+<ParamField path="queryStringObfuscation" type="boolean | string | RegExp" default="true">
+  Whether to obfuscate query string values in `http.url` spans. Pass a regex to obfuscate only matching values.
+</ParamField>
+
+<ParamField path="blocklist" type="string | RegExp | Array">
+  URLs to skip tracing entirely (e.g. health check endpoints).
+</ParamField>
+
+---
+
+## express
+
+Instruments [Express](https://expressjs.com/) v4 and v5.
+
+```javascript
+tracer.use('express', {
+  service: 'my-api',
+  middleware: true,
+  hooks: {
+    request: (span, req, res) => {
+      span.setTag('customer.id', req.headers['x-customer-id'])
+    }
+  },
+  blocklist: ['/health', '/metrics']
+})
+```
+
+---
+
+## fastify
+
+Instruments [Fastify](https://fastify.dev/) v2+.
+
+```javascript
+tracer.use('fastify', {
+  service: 'my-api',
+  hooks: {
+    request: (span, req, reply) => {
+      span.setTag('tenant.id', req.headers['x-tenant-id'])
+    }
+  }
+})
+```
+
+---
+
+## koa
+
+Instruments [Koa](https://koajs.com/) v2+.
+
+```javascript
+tracer.use('koa', {
+  service: 'my-koa-app',
+  hooks: {
+    request: (span, ctx) => {
+      span.setTag('user.id', ctx.state.user?.id)
+    }
+  }
+})
+```
+
+---
+
+## hapi
+
+Instruments [@hapi/hapi](https://hapi.dev/) v17+.
+
+```javascript
+tracer.use('hapi', {
+  service: 'my-hapi-server',
+  hooks: {
+    request: (span, request, h) => {
+      span.setTag('route.auth', request.auth.strategy)
+    }
+  }
+})
+```
+
+---
+
+## restify
+
+Instruments [restify](http://restify.com/) v7+.
+
+```javascript
+tracer.use('restify', {
+  service: 'my-rest-api'
+})
+```
+
+---
+
+## next
+
+Instruments [Next.js](https://nextjs.org/) v9+. Traces both the SSR server and API routes.
+
+```javascript
+tracer.use('next', {
+  service: 'nextjs-app',
+  hooks: {
+    request: (span, req, res) => {
+      span.setTag('next.page', req.nextData?.page)
+    }
+  }
+})
+```
+
+<Note>
+For Next.js, initialize dd-trace in a custom `server.js` or via `NODE_OPTIONS='--require dd-trace/init'` before Next's server starts.
+</Note>
+
+---
+
+## hono
+
+Instruments [Hono](https://hono.dev/) v3+.
+
+```javascript
+tracer.use('hono', {
+  service: 'my-hono-app'
+})
+```
+
+---
+
+## HTTP clients
+
+The `http`, `http2`, `fetch`, and `undici` plugins instrument outgoing HTTP requests and support these options:
+
+<ParamField path="splitByDomain" type="boolean" default="false">
+  Use the remote host as the service name instead of the default.
+</ParamField>
+
+<ParamField path="propagationBlocklist" type="string | RegExp | Array">
+  URLs to which trace propagation headers should not be injected.
+</ParamField>
+
+```javascript
+tracer.use('http', {
+  splitByDomain: true,
+  propagationBlocklist: ['https://third-party.example.com']
+})
+
+tracer.use('undici', {
+  service: 'http-client',
+  splitByDomain: false
+})
+```

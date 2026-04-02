@@ -1,0 +1,77 @@
+---
+title: "Introduction"
+description: "dd-trace is the official Datadog APM tracing client for Node.js. It captures performance data from your application and sends it to Datadog for analysis, alerting, and visualization."
+---
+
+## What is dd-trace?
+
+`dd-trace` is an npm package that you install in your Node.js application to capture APM (Application Performance Monitoring) data. It automatically instruments popular frameworks and libraries — Express, PostgreSQL, Redis, and [many more](/compatibility/integrations) — with zero code changes required.
+
+## How it works
+
+Data flows through three components before it reaches your Datadog dashboard:
+
+1. **Tracer** (`dd-trace`) — runs inside your Node.js process and records spans.
+2. **Agent** — a lightweight process (typically running as a sidecar or on the host) that batches and forwards trace data.
+3. **Datadog** — the backend that stores, indexes, and visualizes your traces.
+
+```
+Your Application (dd-trace)  →  Datadog Agent  →  Datadog Backend
+```
+
+The tracer communicates with the Agent over HTTP on `localhost:8126` by default. The Agent then forwards data to the Datadog servers. This means your application never talks to Datadog directly, keeping network overhead minimal and your API key out of application code.
+
+## Supported Node.js versions
+
+`dd-trace` v5 supports **Node.js `>=18 <26`** (see `engines` in `package.json`).
+
+<Note>
+  Datadog follows the [Node.js LTS release schedule](https://nodejs.org/en/about/previous-releases). When a Node.js version reaches End of Life, it is dropped in the next major release of `dd-trace`.
+</Note>
+
+## Release lines
+
+| Release line | Node.js | Status | Initial release | End of life |
+| :---: | :---: | :---: | :---: | :---: |
+| [`v1`](https://github.com/DataDog/dd-trace-js/tree/v1.x) | `>= 12` | **EOL** | 2021-07-13 | 2022-02-25 |
+| [`v2`](https://github.com/DataDog/dd-trace-js/tree/v2.x) | `>= 12` | **EOL** | 2022-01-28 | 2023-08-15 |
+| [`v3`](https://github.com/DataDog/dd-trace-js/tree/v3.x) | `>= 14` | **EOL** | 2022-08-15 | 2024-05-15 |
+| [`v4`](https://github.com/DataDog/dd-trace-js/tree/v4.x) | `>= 16` | **EOL** | 2023-05-12 | 2025-01-11 |
+| [`v5`](https://github.com/DataDog/dd-trace-js/tree/v5.x) | `>= 18` | **Current** | 2024-01-11 | — |
+
+Only **v5** is actively maintained. For any new project, install the latest v5:
+
+```sh
+npm install dd-trace
+```
+
+<Warning>
+  End-of-life release lines no longer receive bug fixes or security patches. Upgrade to v5 when possible.
+</Warning>
+
+When a new release line is introduced, the previous line enters a one-year maintenance window before reaching End of Life. EOL = End-of-life. SSI = Single-Step Install.
+
+For full compatibility details, see the [Node.js Compatibility Requirements](https://docs.datadoghq.com/tracing/trace_collection/compatibility/nodejs/#releases) page.
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Automatic instrumentation" icon="bolt" href="/concepts/auto-instrumentation">
+    Out-of-the-box tracing for 80+ libraries and frameworks with zero code changes.
+  </Card>
+  <Card title="Manual instrumentation" icon="code" href="/concepts/manual-instrumentation">
+    Create custom spans with `tracer.trace()` and `tracer.wrap()` for business logic.
+  </Card>
+  <Card title="ESM support" icon="cube" href="/esm-support">
+    Trace ECMAScript Module applications using the `--import` or `--loader` flag.
+  </Card>
+  <Card title="OpenTelemetry compatible" icon="arrows-left-right" href="/compatibility/opentelemetry">
+    Use the OTel API alongside dd-trace for portable instrumentation.
+  </Card>
+</CardGroup>
+
+## Next steps
+
+<Card title="Quickstart" icon="rocket" href="/quickstart">
+  Install dd-trace and send your first traces in under five minutes.
+</Card>

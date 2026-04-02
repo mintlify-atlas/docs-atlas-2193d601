@@ -1,0 +1,361 @@
+---
+title: "Context propagation"
+description: "How dd-trace passes trace context across service boundaries using HTTP headers, and how to use inject/extract and the scope manager for async context tracking."
+---
+
+A distributed trace connects spans from multiple services into a single view. For this to work, each service must pass **trace context** — the trace ID, parent span ID, and sampling decision — to the next service it calls. This is called **context propagation**.
+
+dd-trace handles propagation automatically for all instrumented HTTP clients. For manual propagation, or for passing context through custom transports, you use `tracer.inject()` and `tracer.extract()`.
+
+## Propagation formats
+
+dd-trace supports three propagation formats, configurable via `tracePropagationStyle`:
+
+<Tabs>
+  <Tab title="Datadog (default)">
+    Datadog's own headers. The default format for all dd-trace agents.
+
+    | Header | Value |
+    |---|---|
+    | `x-datadog-trace-id` | 64-bit trace ID (decimal) |
+    | `x-datadog-parent-id` | 64-bit parent span ID (decimal) |
+    | `x-datadog-sampling-priority` | `-1`, `0`, `1`, or `2` |
+    | `x-datadog-origin` | Origin tag (e.g. `rum`) |
+    | `x-datadog-tags` | `_dd.p.*` propagation tags |
+  </Tab>
+  <Tab title="W3C TraceContext">
+    The [W3C TraceContext](https://www.w3.org/TR/trace-context/) standard. Use this for interoperability with OpenTelemetry and other W3C-compatible tracers.
+
+    | Header | Value |
+    |---|---|
+    | `traceparent` | `00-<traceId>-<spanId>-<flags>` |
+    | `tracestate` | Vendor-specific state, including `dd=` entries |
+  </Tab>
+  <Tab title="B3">
+    Zipkin's B3 format. Use for interoperability with Zipkin or Jaeger.
+
+    **Multi-header:**
+
+    | Header | Value |
+    |---|---|
+    | `x-b3-traceid` | Trace ID (hex) |
+    | `x-b3-spanid` | Span ID (hex) |
+    | `x-b3-sampled` | `1` or `0` |
+
+    **Single header:**
+
+    | Header | Value |
+    |---|---|
+    | `b3` | `<traceId>-<spanId>-<sampled>` |
+  </Tab>
+</Tabs>
+
+Configure which formats to use at initialization:
+
+```javascript
+const tracer = require('dd-trace').init({
+  tracePropagationStyle: {
+    inject: ['datadog', 'tracecontext'],    // formats to write when making outbound calls
+    extract: ['datadog', 'tracecontext', 'b3multi']  // formats to read on inbound requests
+  }
+})
+```
+
+<Tip>
+Use `extract` with multiple styles to handle traffic from tracers using different formats during a migration. The first matching style wins (unless `tracePropagationExtractFirst: false`).
+</Tip>
+
+## Automatic propagation
+
+When you use instrumented HTTP clients (`http`, `https`, `fetch`, `undici`, `got`, `axios`, etc.), dd-trace automatically injects trace context into outgoing request headers and extracts it from incoming request headers. No code changes are required.
+
+```mermaid
+sequenceDiagram
+  participant A as Service A (Express)
+  participant B as Service B (Fastify)
+
+  A->>B: GET /api/data<br/>x-datadog-trace-id: 123<br/>x-datadog-parent-id: 456
+
+  Note over B: tracer.extract() called automatically<br/>Creates child span with parent_id=456
+  B-->>A: 200 OK
+```
+
+## Manual propagation
+
+For custom transports (message queues, WebSockets, gRPC metadata, etc.), use `tracer.inject()` and `tracer.extract()` directly.
+
+### `tracer.inject()`
+
+Serializes the current span's context into a carrier object (typically a plain object that becomes HTTP headers or message attributes).
+
+```typescript
+tracer.inject(spanContext: SpanContext | Span, format: string, carrier: any): void
+```
+
+<ParamField path="spanContext" type="SpanContext | Span" required>
+  The span or span context to inject. If a `Span` is passed, its `.context()` is used automatically.
+</ParamField>
+
+<ParamField path="format" type="string" required>
+  The carrier format. Use the constants from `dd-trace/ext/formats`:
+  - `'http_headers'` — for HTTP headers (most common)
+  - `'text_map'` — for generic key-value maps
+  - `'binary'` — for binary buffers
+  - `'log'` — for log correlation
+</ParamField>
+
+<ParamField path="carrier" type="object" required>
+  A plain object that will receive the propagation headers as properties.
+</ParamField>
+
+### `tracer.extract()`
+
+Reconstructs a `SpanContext` from a carrier received from another service.
+
+```typescript
+tracer.extract(format: string, carrier: any): SpanContext | null
+```
+
+Returns `null` if no valid trace context is found in the carrier.
+
+### HTTP example
+
+<CodeGroup>
+
+```javascript producer.js
+const tracer = require('dd-trace').init()
+const { HTTP_HEADERS } = require('dd-trace/ext/formats')
+
+async function callDownstream(url) {
+  return tracer.trace('http.outbound', async (span) => {
+    const headers = {}
+
+    // Serialize the current span's context into headers
+    tracer.inject(span, HTTP_HEADERS, headers)
+
+    const response = await fetch(url, { headers })
+    span.setTag('http.status_code', response.status)
+    return response
+  })
+}
+```
+
+```javascript consumer.js
+const tracer = require('dd-trace').init()
+const { HTTP_HEADERS } = require('dd-trace/ext/formats')
+const http = require('http')
+
+http.createServer((req, res) => {
+  // Extract trace context from the incoming request headers
+  const spanContext = tracer.extract(HTTP_HEADERS, req.headers)
+
+  tracer.trace('http.inbound', {
+    childOf: spanContext,  // link this span to the upstream trace
+    resource: req.url,
+  }, (span) => {
+    span.setTag('http.method', req.method)
+    handleRequest(req, res)
+  })
+}).listen(3000)
+```
+
+</CodeGroup>
+
+### Message queue example
+
+```javascript
+const tracer = require('dd-trace').init()
+const { TEXT_MAP } = require('dd-trace/ext/formats')
+
+// Producer: attach trace context to the message
+function publishMessage(queue, payload) {
+  return tracer.trace('queue.publish', { resource: queue }, (span) => {
+    const carrier = {}
+    tracer.inject(span, TEXT_MAP, carrier)
+
+    return queue.send({
+      payload,
+      _traceContext: carrier,   // attach as metadata
+    })
+  })
+}
+
+// Consumer: restore trace context from the message
+function consumeMessage(message) {
+  const spanContext = tracer.extract(TEXT_MAP, message._traceContext)
+
+  return tracer.trace('queue.consume', {
+    childOf: spanContext,
+    resource: message.type,
+  }, async (span) => {
+    span.setTag('queue.message_id', message.id)
+    await processMessage(message.payload)
+  })
+}
+```
+
+## Scope manager
+
+The **scope manager** tracks which span is currently active in any given asynchronous context. It is available as `tracer.scope()`.
+
+In most cases you do not need to interact with it directly — `tracer.trace()` handles scope activation automatically. Use the scope manager only in edge cases where the async context is broken, such as timers or internal queues.
+
+### `scope.active()`
+
+Returns the currently active span in the current async context, or `null` if none is active.
+
+```javascript
+const tracer = require('dd-trace').init()
+const scope = tracer.scope()
+
+tracer.trace('web.request', (span) => {
+  console.log(scope.active() === span)  // true
+})
+
+console.log(scope.active())  // null (outside any trace)
+```
+
+### `scope.activate(span, fn)`
+
+Runs `fn` with `span` as the active span. Any asynchronous context created inside `fn` — `setTimeout`, `Promise`, `async/await` — inherits the same active span.
+
+```javascript
+const tracer = require('dd-trace').init()
+const scope = tracer.scope()
+
+const requestSpan = tracer.startSpan('web.request')
+const promise = Promise.resolve()
+
+scope.activate(requestSpan, () => {
+  console.log(scope.active())   // requestSpan
+
+  setTimeout(() => {
+    console.log(scope.active()) // requestSpan — inherited by the timer
+  })
+
+  promise.then(() => {
+    console.log(scope.active()) // requestSpan — inherited by the promise
+  })
+})
+
+console.log(scope.active())     // null — outside the activate() call
+```
+
+### `scope.bind(fn, [span])`
+
+Returns a new function that, when called, activates the given span (or the currently active span if `span` is omitted) before running `fn`.
+
+```javascript
+const tracer = require('dd-trace').init()
+const scope = tracer.scope()
+
+const outerSpan = tracer.startSpan('web.request')
+
+scope.activate(outerSpan, () => {
+  const innerSpan = tracer.startSpan('web.middleware')
+
+  // Explicitly bind to innerSpan
+  const boundToInner = scope.bind(() => {
+    console.log(scope.active())   // innerSpan
+  }, innerSpan)
+
+  // Implicitly bind to whatever is active now (outerSpan)
+  const boundToOuter = scope.bind(() => {
+    console.log(scope.active())   // outerSpan
+  })
+
+  boundToInner()   // innerSpan because explicitly bound
+  boundToOuter()   // outerSpan because implicitly bound when scope.bind() was called
+})
+```
+
+## Async context tracking
+
+Node.js's `AsyncLocalStorage` (via `datadog-core`) underpins the scope manager. Each span created by `tracer.trace()` is stored in an `AsyncLocalStorage` slot that is automatically inherited by all child async operations.
+
+```mermaid
+flowchart TD
+  A["tracer.trace('web.request')
+  → activates requestSpan in AsyncLocalStorage"]
+  B["await db.query(...)
+  → inherits requestSpan from parent async context"]
+  C["setTimeout(callback)
+  → inherits requestSpan from enclosing async context"]
+
+  A --> B
+  A --> C
+```
+
+This means that auto-instrumented libraries — like `pg`, `redis`, or `fetch` — see the correct parent span automatically, even across `await` boundaries.
+
+<Note>
+If you use raw `worker_threads` or explicitly break the async context (e.g. detaching from an `AsyncResource`), you must manually call `scope.activate()` or `scope.bind()` to restore the context.
+</Note>
+
+## Full example: tracing across two services
+
+<Steps>
+  <Step title="Service A — inject context into outgoing call">
+    ```javascript
+    const tracer = require('dd-trace').init({ service: 'service-a' })
+    const { HTTP_HEADERS } = require('dd-trace/ext/formats')
+    const express = require('express')
+
+    const app = express()
+
+    app.get('/checkout', async (req, res) => {
+      // express plugin creates a parent span automatically
+      const span = tracer.scope().active()
+
+      const headers = {}
+      tracer.inject(span, HTTP_HEADERS, headers)
+
+      const result = await fetch('http://service-b/process', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(req.body),
+      })
+
+      res.json(await result.json())
+    })
+
+    app.listen(3000)
+    ```
+  </Step>
+  <Step title="Service B — extract context from incoming request">
+    ```javascript
+    const tracer = require('dd-trace').init({ service: 'service-b' })
+    const { HTTP_HEADERS } = require('dd-trace/ext/formats')
+    const express = require('express')
+
+    const app = express()
+
+    // The express plugin automatically extracts trace context from incoming headers
+    // and creates a child span — no manual extract() call needed here.
+
+    app.post('/process', async (req, res) => {
+      // This span is a child of the span created in service-a
+      const span = tracer.scope().active()
+      span.setTag('order.items', req.body.items?.length)
+
+      const result = await processOrder(req.body)
+      res.json(result)
+    })
+
+    app.listen(3001)
+    ```
+  </Step>
+</Steps>
+
+Both services share the same `trace_id`. Datadog assembles them into a single distributed trace.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Tracing" icon="diagram-project" href="/concepts/tracing">
+    The trace and span data model, including sampling.
+  </Card>
+  <Card title="Manual instrumentation" icon="pen" href="/concepts/manual-instrumentation">
+    Create spans for code auto-instrumentation cannot reach.
+  </Card>
+</CardGroup>

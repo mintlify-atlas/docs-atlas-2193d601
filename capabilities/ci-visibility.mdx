@@ -1,0 +1,99 @@
+---
+title: "CI Visibility"
+description: "Collect test results, flaky test detection, and test impact analysis from your Node.js test suite."
+keywords: ["ci visibility", "test", "jest", "mocha", "vitest", "playwright", "cypress", "dd-trace"]
+---
+
+CI Visibility captures test execution data from your CI pipeline and sends it to Datadog, where you can track pass/fail trends, detect flaky tests, and use Test Impact Analysis to run only the tests affected by a given code change.
+
+## Supported test frameworks
+
+- Jest
+- Mocha
+- Vitest
+- Playwright
+- Cypress
+- Cucumber
+- Selenium WebDriver
+
+## Setup
+
+<Steps>
+  <Step title="Install dd-trace">
+    <CodeGroup>
+      ```bash npm
+      npm install --save-dev dd-trace
+      ```
+      ```bash yarn
+      yarn add --dev dd-trace
+      ```
+    </CodeGroup>
+  </Step>
+  <Step title="Run tests with CI Visibility enabled">
+    Use `NODE_OPTIONS` to load `dd-trace/ci/init` before your test runner:
+
+    ```bash
+    NODE_OPTIONS="-r dd-trace/ci/init" jest
+    ```
+
+    ```bash
+    NODE_OPTIONS="-r dd-trace/ci/init" mocha tests/**/*.spec.js
+    ```
+
+    ```bash
+    NODE_OPTIONS="-r dd-trace/ci/init" npx vitest run
+    ```
+
+    Or set the environment variable alongside it:
+
+    ```bash
+    DD_CIVISIBILITY_ENABLED=true NODE_OPTIONS="-r dd-trace/ci/init" jest
+    ```
+  </Step>
+  <Step title="Configure your CI environment">
+    Set these variables in your CI pipeline:
+
+    ```bash
+    DD_API_KEY=<your-api-key>
+    DD_SERVICE=my-app
+    DD_ENV=ci
+    ```
+
+    CI provider information (pipeline name, branch, commit SHA) is detected automatically from the CI environment variables set by GitHub Actions, GitLab CI, CircleCI, Jenkins, and other providers.
+  </Step>
+</Steps>
+
+## Test retry detection
+
+dd-trace detects when tests are retried by the test runner and links retried attempts to the original test. Retried tests that eventually pass are flagged so you can identify unstable tests in the Datadog UI.
+
+## Early Flake Detection
+
+When enabled, Datadog identifies tests with a recent flaky history and automatically retries them on the current run to confirm whether they are still flaky. No configuration changes are required — this is controlled server-side via Remote Configuration.
+
+## Test Impact Analysis (Intelligent Test Runner)
+
+Test Impact Analysis uses code coverage data to identify which tests are affected by the files changed in a given commit. On subsequent runs, only the impacted tests execute, reducing CI time significantly.
+
+<Note>
+  Test Impact Analysis requires that code coverage collection is supported by your test framework. It is enabled via Remote Configuration from the Datadog UI — no local environment variable is needed.
+</Note>
+
+## Viewing results
+
+Test results appear under **CI > Test Runs** and **CI > Test Services** in Datadog. From there you can:
+
+- Filter by branch, commit, or test status
+- View the full history of a specific test
+- Identify flaky tests with the **Flaky Tests** tab
+- See time saved by Test Impact Analysis
+
+## Key environment variables
+
+| Variable | Description |
+|---|---|
+| `DD_CIVISIBILITY_ENABLED` | Explicitly enable CI Visibility (auto-detected via `dd-trace/ci/init`) |
+| `DD_SERVICE` | Service name shown in Datadog (defaults to `name` in `package.json`) |
+| `DD_ENV` | Environment tag (typically `ci`) |
+| `DD_CIVISIBILITY_AGENTLESS_ENABLED` | Send test data directly to Datadog without a local agent |
+| `DD_API_KEY` | Required when agentless mode is enabled |

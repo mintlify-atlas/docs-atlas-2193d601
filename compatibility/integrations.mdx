@@ -1,0 +1,152 @@
+---
+title: "Supported Integrations"
+description: "dd-trace-js provides 100+ automatic integrations via its plugin system, covering web frameworks, databases, HTTP clients, message queues, AI/LLM libraries, testing tools, and more."
+---
+
+dd-trace-js instruments your Node.js application automatically through a plugin system. All built-in plugins are **enabled by default** — no additional setup is required beyond initializing the tracer.
+
+<Note>
+  There are 99 built-in plugins across the `datadog-plugin-*` packages. Disabling plugins can cause unexpected side effects; leave them enabled unless you have a specific reason not to.
+</Note>
+
+## Web Frameworks
+
+| Plugin | Package |
+|--------|---------|
+| `connect` | `connect` |
+| `express` | `express` |
+| `fastify` | `fastify` |
+| `hapi` | `@hapi/hapi` |
+| `hono` | `hono` |
+| `koa` | `koa` |
+| `moleculer` | `moleculer` |
+| `next` | `next` |
+| `restify` | `restify` |
+
+## Databases
+
+| Plugin | Package |
+|--------|---------|
+| `cassandra-driver` | `cassandra-driver` |
+| `couchbase` | `couchbase` |
+| `elasticsearch` | `@elastic/elasticsearch` |
+| `ioredis` | `ioredis` |
+| `iovalkey` | `iovalkey` |
+| `knex` | `knex` |
+| `mariadb` | `mariadb` |
+| `memcached` | `memcached` |
+| `mongodb-core` | `mongodb-core` / `mongodb` |
+| `mongoose` | `mongoose` |
+| `mysql` | `mysql` |
+| `mysql2` | `mysql2` |
+| `opensearch` | `@opensearch-project/opensearch` |
+| `oracledb` | `oracledb` |
+| `pg` | `pg` |
+| `prisma` | `@prisma/client` |
+| `redis` | `redis` |
+| `sequelize` | `sequelize` |
+
+## HTTP Clients
+
+| Plugin | Package |
+|--------|---------|
+| `axios` | `axios` |
+| `fetch` | Node.js built-in `fetch` |
+| `http` | Node.js built-in `http` / `https` |
+| `http2` | Node.js built-in `http2` |
+| `undici` | `undici` |
+
+## Message Queues
+
+| Plugin | Package |
+|--------|---------|
+| `amqp10` | `amqp10` |
+| `amqplib` | `amqplib` |
+| `azure-event-hubs` | `@azure/event-hubs` |
+| `azure-service-bus` | `@azure/service-bus` |
+| `bullmq` | `bullmq` |
+| `google-cloud-pubsub` | `@google-cloud/pubsub` |
+| `kafkajs` | `kafkajs` |
+| `rhea` | `rhea` |
+
+## AI / LLM
+
+| Plugin | Package |
+|--------|---------|
+| `anthropic` | `@anthropic-ai/sdk` |
+| `google-cloud-vertexai` | `@google-cloud/vertexai` |
+| `google-genai` | `@google/genai` |
+| `langchain` | `@langchain/core` |
+| `langgraph` | `@langchain/langgraph` |
+| `openai` | `openai` |
+
+## Testing
+
+| Plugin | Package |
+|--------|---------|
+| `cucumber` | `@cucumber/cucumber` |
+| `cypress` | `cypress` |
+| `jest` | `jest` |
+| `mocha` | `mocha` |
+| `playwright` | `@playwright/test` |
+| `selenium` | `selenium-webdriver` |
+| `vitest` | `vitest` |
+
+## Logging
+
+| Plugin | Package |
+|--------|---------|
+| `bunyan` | `bunyan` |
+| `pino` | `pino` |
+| `winston` | `winston` |
+
+## Other
+
+| Plugin | Package |
+|--------|---------|
+| `aws-sdk` | `aws-sdk` / `@aws-sdk/*` |
+| `dns` | Node.js built-in `dns` |
+| `fs` | Node.js built-in `fs` |
+| `graphql` | `graphql` |
+| `grpc` | `@grpc/grpc-js` |
+| `ws` | `ws` |
+
+---
+
+## Configuring Plugins
+
+### Enable and configure a specific plugin
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Configure the pg plugin with a custom service name
+tracer.use('pg', {
+  service: 'pg-cluster'
+})
+```
+
+### Disable a specific plugin
+
+```javascript
+// Disable express instrumentation at init time
+const tracer = require('dd-trace').init({
+  plugins: false  // disable ALL built-in plugins
+})
+
+// Re-enable only what you need
+tracer.use('http')
+tracer.use('pg')
+```
+
+You can also disable a single plugin while keeping the rest enabled:
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.use('express', { enabled: false })
+```
+
+<Note>
+  `plugins: false` in `init()` disables all built-in plugins at once. Use `tracer.use(name, false)` or `tracer.use(name, { enabled: false })` to disable a single integration selectively.
+</Note>

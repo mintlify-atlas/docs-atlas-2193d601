@@ -1,0 +1,140 @@
+---
+title: "Scope Manager"
+description: "API reference for the Scope interface — manages which span is active across synchronous and asynchronous contexts."
+---
+
+The scope manager controls which `Span` is considered "active" in the current asynchronous execution context. Access it via `tracer.scope()`.
+
+In most cases you don't need to use the scope manager directly — `tracer.trace()` activates spans automatically and uses the currently active span as the parent for new spans. The scope manager is useful for edge cases where the async context is lost, such as callback queues or event emitters that span multiple async frames.
+
+```typescript
+const scope = tracer.scope()
+```
+
+---
+
+## `active`
+
+Return the currently active span, or `null` if there is none.
+
+```typescript
+active(): Span | null
+```
+
+<ResponseField name="returns" type="tracer.Span | null">
+  The active span in the current async context, or `null`.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+const scope = tracer.scope()
+
+console.log(scope.active()) // null — no span active yet
+
+tracer.trace('web.request', () => {
+  console.log(scope.active()) // the 'web.request' Span
+})
+
+console.log(scope.active()) // null — back outside the trace
+```
+
+---
+
+## `activate`
+
+Run a function with a specific span set as the active span in a new scope. All asynchronous work started inside the callback inherits the same active span.
+
+```typescript
+activate<T>(span: Span, fn: (...args: any[]) => T): T
+```
+
+<ParamField path="span" type="tracer.Span" required>
+  The span to activate. It becomes the return value of `scope.active()` for the duration of `fn` and all async continuations created within `fn`.
+</ParamField>
+
+<ParamField path="fn" type="Function" required>
+  The function to execute with the span activated on its scope.
+</ParamField>
+
+<ResponseField name="returns" type="T">
+  The return value of the provided function.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+const scope = tracer.scope()
+
+const requestSpan = tracer.startSpan('web.request')
+
+scope.activate(requestSpan, () => {
+  console.log(scope.active() === requestSpan) // true
+
+  setTimeout(() => {
+    // Still active — setTimeout was created inside the activated scope
+    console.log(scope.active() === requestSpan) // true
+  }, 100)
+
+  Promise.resolve().then(() => {
+    // Also still active
+    console.log(scope.active() === requestSpan) // true
+  })
+})
+
+console.log(scope.active()) // null — outside the activated scope
+```
+
+<Note>
+  `tracer.trace()` calls `activate()` internally. Use `activate()` directly only when you need to manage span lifetime yourself.
+</Note>
+
+---
+
+## `bind`
+
+Bind a function or promise to a span so that the span is active whenever the function is called, regardless of the surrounding async context.
+
+```typescript
+bind<T extends (...args: any[]) => void>(fn: T, span?: Span | null): T
+bind<V, T extends (...args: any[]) => V>(fn: T, span?: Span | null): T
+bind<T>(fn: Promise<T>, span?: Span | null): Promise<T>
+```
+
+<ParamField path="fn" type="Function | Promise<T>" required>
+  The function or promise to bind.
+</ParamField>
+
+<ParamField path="span" type="tracer.Span | null">
+  The span to bind to. If omitted, binds to the span that is currently active when `bind()` is called. Pass `null` explicitly to bind to no span.
+</ParamField>
+
+<ResponseField name="returns" type="T | Promise<T>">
+  A new function (or promise) that always executes with the bound span as the active span.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+const scope = tracer.scope()
+
+const outerSpan = tracer.startSpan('web.request')
+
+scope.activate(outerSpan, () => {
+  const innerSpan = tracer.startSpan('web.middleware')
+
+  // Explicitly bind to innerSpan
+  const boundToInner = scope.bind(() => {
+    console.log(scope.active() === innerSpan) // true
+  }, innerSpan)
+
+  // Implicitly bind to outerSpan (active when bind() is called)
+  const boundToOuter = scope.bind(() => {
+    console.log(scope.active() === outerSpan) // true
+  })
+
+  boundToInner()
+  boundToOuter()
+})
+```
+
+<Tip>
+  Use `bind()` when passing callbacks to third-party libraries that may invoke them outside of the original async context — for example, event emitters or internal work queues.
+</Tip>

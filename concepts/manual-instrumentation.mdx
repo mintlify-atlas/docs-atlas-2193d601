@@ -1,0 +1,375 @@
+---
+title: "Manual instrumentation"
+description: "Use tracer.trace(), tracer.wrap(), and tracer.startSpan() to create spans for code that auto-instrumentation cannot reach."
+---
+
+Auto-instrumentation covers most popular libraries, but your own business logic is invisible to it. Manual instrumentation lets you create spans around any code path — a background job, a complex computation, a third-party SDK without a plugin.
+
+The three main APIs are:
+
+| API | Use when |
+|---|---|
+| `tracer.trace(name, [options], fn)` | You want to wrap a specific function call with a span |
+| `tracer.wrap(name, [options], fn)` | You want to permanently wrap an existing function |
+| `tracer.startSpan(name, [options])` | You need full control over the span lifecycle |
+
+## `tracer.trace()`
+
+`tracer.trace()` creates a span, activates it in the current scope, and automatically finishes it when the callback completes. It handles errors by tagging the span with error details before finishing.
+
+### Signature
+
+```typescript
+tracer.trace<T>(name: string, fn: (span: Span) => T): T
+tracer.trace<T>(name: string, fn: (span: Span, done: (error?: Error) => void) => T): T
+tracer.trace<T>(name: string, options: TraceOptions & SpanOptions, fn: (span?: Span, done?: (error?: Error) => void) => T): T
+```
+
+<ParamField path="name" type="string" required>
+  The operation name. This becomes the span's `name` field and its default `resource`.
+</ParamField>
+
+<ParamField path="options" type="object">
+  Optional configuration merged with span options.
+
+  - `resource` (string) — override the resource name (max 5000 chars)
+  - `service` (string) — override the service name (max 100 chars)
+  - `type` (string) — span type: `web`, `db`, `cache`, `custom`, etc.
+  - `childOf` (Span | SpanContext | null) — explicit parent; pass `null` to force a root span
+  - `tags` (object) — initial tags to add to the span
+</ParamField>
+
+<ParamField path="fn" type="function" required>
+  The function to trace. How the span finishes depends on what `fn` does:
+
+  - Returns a non-promise value → span finishes synchronously at end of `fn`
+  - Returns a promise → span finishes when the promise resolves or rejects
+  - Accepts a second argument `done` → span finishes when `done(err?)` is called
+</ParamField>
+
+### Variants
+
+<Tabs>
+  <Tab title="Synchronous">
+    The span finishes at the end of the callback. Any thrown error is automatically tagged on the span.
+
+    ```javascript
+    const tracer = require('dd-trace').init()
+
+    function processOrder(order) {
+      return tracer.trace('order.process', { resource: order.id }, (span) => {
+        span.setTag('order.total', order.total)
+        span.setTag('order.currency', order.currency)
+
+        const result = computeDiscount(order)
+        span.setTag('order.discount', result.discount)
+        return result
+      })
+    }
+    ```
+  </Tab>
+  <Tab title="Async/await">
+    The span finishes when the returned promise from the async function settles. Rejected errors are automatically tagged.
+
+    ```javascript
+    const tracer = require('dd-trace').init()
+
+    async function fetchUserProfile(userId) {
+      return await tracer.trace('user.fetch', {
+        service: 'user-service',
+        resource: `user:${userId}`,
+        tags: { 'user.id': userId }
+      }, async (span) => {
+        const profile = await db.users.findById(userId)
+
+        if (!profile) {
+          span.setTag('user.found', false)
+          return null
+        }
+
+        span.setTag('user.found', true)
+        span.setTag('user.role', profile.role)
+        return profile
+      })
+    }
+    ```
+  </Tab>
+  <Tab title="Promise">
+    Return a promise from the callback and the span will finish when it resolves or rejects.
+
+    ```javascript
+    const tracer = require('dd-trace').init()
+
+    function loadConfiguration(path) {
+      return tracer.trace('config.load', { resource: path }, () => {
+        return new Promise((resolve, reject) => {
+          fs.readFile(path, 'utf8', (err, data) => {
+            if (err) return reject(err)
+            resolve(JSON.parse(data))
+          })
+        })
+      })
+    }
+    ```
+  </Tab>
+  <Tab title="Callback">
+    When the callback accepts a second `done` argument, the span finishes when `done(err?)` is called. Any non-null `err` is tagged on the span.
+
+    ```javascript
+    const tracer = require('dd-trace').init()
+
+    function fetchData(url, callback) {
+      tracer.trace('http.fetch', { resource: url }, (span, done) => {
+        makeRequest(url, (err, response) => {
+          span.setTag('http.status_code', response?.statusCode)
+          done(err)           // finish span; tags err automatically
+          callback(err, response)
+        })
+      })
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## `tracer.wrap()`
+
+`tracer.wrap()` permanently wraps a function so that every call to it automatically creates a traced span. It is equivalent to calling `tracer.trace()` inside the function every time it is invoked.
+
+### Signature
+
+```typescript
+tracer.wrap<T>(name: string, fn: T): T
+tracer.wrap<T>(name: string, options: TraceOptions & SpanOptions, fn: T): T
+tracer.wrap<T>(name: string, options: (...args: any[]) => TraceOptions & SpanOptions, fn: T): T
+```
+
+### Basic usage
+
+```javascript
+const tracer = require('dd-trace').init()
+
+function processPayment(amount, currency) {
+  // some payment logic
+  return chargeCard(amount, currency)
+}
+
+// Replace the original with a traced version
+const processPaymentWithTrace = tracer.wrap('payment.process', {
+  service: 'payment-service',
+}, processPayment)
+
+// Every call to processPaymentWithTrace creates a span automatically
+processPaymentWithTrace(99.99, 'USD')
+```
+
+### Dynamic options
+
+Pass a function as the second argument to compute span options at call time from the function's arguments:
+
+```javascript
+const tracer = require('dd-trace').init()
+
+function queryDatabase(table, id) {
+  return db.query(`SELECT * FROM ${table} WHERE id = ?`, [id])
+}
+
+const tracedQuery = tracer.wrap(
+  'db.query',
+  (table, id) => ({
+    resource: `SELECT ${table}`,
+    tags: { 'db.table': table, 'db.record_id': id }
+  }),
+  queryDatabase
+)
+```
+
+### Callback functions
+
+If the wrapped function's **last argument is a callback**, `tracer.wrap()` detects this and finishes the span when the callback is called rather than when the function returns:
+
+```javascript
+const tracer = require('dd-trace').init()
+
+function readFile(path, callback) {
+  fs.readFile(path, 'utf8', callback)
+}
+
+const tracedReadFile = tracer.wrap('file.read', readFile)
+
+// Span finishes when the callback fires, not when tracedReadFile returns
+tracedReadFile('./data.json', (err, content) => {
+  console.log(content)
+})
+```
+
+## `tracer.startSpan()`
+
+`startSpan()` gives you direct control over span creation and lifecycle. Use it when you need to:
+
+- Start a span now but finish it in a different scope
+- Set a custom start time
+- Add span links to related traces
+- Create a root span with `childOf: null`
+
+### Signature
+
+```typescript
+tracer.startSpan(name: string, options?: SpanOptions): Span
+```
+
+<ParamField path="name" type="string" required>
+  The operation name.
+</ParamField>
+
+<ParamField path="options" type="object">
+  - `childOf` (Span | SpanContext | null) — explicit parent; `null` creates a root span even inside an active scope
+  - `startTime` (number) — custom start timestamp in milliseconds
+  - `tags` (object) — initial tags
+  - `links` (array) — span links: `[{ context: SpanContext, attributes?: object }]`
+</ParamField>
+
+### Span lifecycle
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Get the currently active parent span (if any)
+const parent = tracer.scope().active()
+
+const span = tracer.startSpan('batch.process', {
+  childOf: parent,
+  startTime: Date.now(),
+  tags: {
+    'batch.name': 'nightly-reconciliation',
+    'service.name': 'batch-worker',
+  }
+})
+
+try {
+  const result = runBatch()
+  span.setTag('batch.records_processed', result.count)
+  span.setTag('batch.status', 'ok')
+} catch (err) {
+  // Manually record an error
+  span.addTags({
+    'error.type': err.name,
+    'error.message': err.message,
+    'error.stack': err.stack,
+  })
+  throw err
+} finally {
+  span.finish()   // always call finish()
+}
+```
+
+<Warning>
+`startSpan()` does **not** automatically activate the new span in the current scope. Other spans created inside the same synchronous block will not see it as their parent unless you call `tracer.scope().activate(span, fn)`. Use `tracer.trace()` if you want automatic scope activation.
+</Warning>
+
+## Setting tags and recording errors
+
+Use `setTag()` or `addTags()` at any point before `span.finish()`:
+
+```javascript
+// Single tag
+span.setTag('user.id', '12345')
+span.setTag('http.status_code', 200)   // numeric values go to metrics
+
+// Multiple tags at once
+span.addTags({
+  'resource.name': 'GET /api/orders',
+  'service.name': 'order-api',
+  'span.type': 'web',
+  'order.count': 42,
+})
+
+// Record an error
+try {
+  riskyOperation()
+} catch (err) {
+  span.setTag('error', err)   // sets error=1, error.type, error.message, error.stack
+  throw err
+}
+```
+
+## Service and resource naming
+
+The `service` and `resource` fields control how spans are grouped and displayed in Datadog.
+
+```javascript
+tracer.trace('db.query', {
+  service: 'user-db',          // groups this span under "user-db" in the service map
+  resource: 'SELECT users',    // the specific operation, shown in the trace list
+  type: 'db',
+}, (span) => {
+  return db.query('SELECT * FROM users')
+})
+```
+
+<Tip>
+Keep `service` values stable and low-cardinality (e.g. `payment-api`, `user-db`). Use `resource` for the specific operation (e.g. `POST /payments`, `SELECT orders`). Avoid putting dynamic values like user IDs in `service`.
+</Tip>
+
+## Creating a root span
+
+Pass `childOf: null` to break out of an existing trace and start a new one:
+
+```javascript
+const tracer = require('dd-trace').init()
+
+// Even if called inside an active request, this span starts a new trace
+const backgroundSpan = tracer.startSpan('background.job', {
+  childOf: null,
+  tags: { 'job.name': 'cache-warmer' }
+})
+
+try {
+  warmCache()
+} finally {
+  backgroundSpan.finish()
+}
+```
+
+## Full example: instrumenting a job queue
+
+```javascript
+const tracer = require('dd-trace').init({ service: 'worker' })
+
+class JobProcessor {
+  async process(job) {
+    return tracer.trace('job.process', {
+      resource: job.type,
+      tags: {
+        'job.id': job.id,
+        'job.type': job.type,
+        'job.queue': job.queue,
+      }
+    }, async (span) => {
+      const started = Date.now()
+
+      try {
+        const result = await this.execute(job)
+        span.setTag('job.status', 'success')
+        span.setTag('job.duration_ms', Date.now() - started)
+        return result
+      } catch (err) {
+        span.setTag('job.status', 'failed')
+        span.setTag('job.error', err.message)
+        span.setTag('error', err)
+        throw err
+      }
+    })
+  }
+}
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Context propagation" icon="arrows-left-right" href="/concepts/context-propagation">
+    Propagate trace context across service boundaries manually.
+  </Card>
+  <Card title="Tracing concepts" icon="diagram-project" href="/concepts/tracing">
+    Understand the trace and span data model.
+  </Card>
+</CardGroup>

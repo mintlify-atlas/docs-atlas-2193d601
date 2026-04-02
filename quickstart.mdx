@@ -1,80 +1,164 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Install dd-trace, initialize the tracer, and send your first traces to Datadog in under five minutes."
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+- Node.js `>=18`
+- A running [Datadog Agent](https://docs.datadoghq.com/agent/) (listening on `localhost:8126`)
 
-### Step 1: Set up your local environment
+<Tip>
+  You can run the Datadog Agent locally with Docker:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+  ```sh
+  docker run -d --name datadog-agent \
+    -e DD_API_KEY=<YOUR_API_KEY> \
+    -e DD_APM_ENABLED=true \
+    -p 8126:8126 \
+    gcr.io/datadoghq/agent:7
+  ```
+</Tip>
 
-### Step 2: Deploy your changes
+## Step 1: Install dd-trace
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<CodeGroup>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```sh npm
+npm install dd-trace
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+```sh yarn
+yarn add dd-trace
+```
 
-### Step 3: Go live
+</CodeGroup>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+## Step 2: Initialize the tracer
+
+The tracer **must be initialized before any other `require` or `import` statements** in your application. This ensures that automatic instrumentation hooks are in place before the libraries they instrument are loaded.
+
+<Tabs>
+  <Tab title="CommonJS">
+    Add the following as the very first line of your entry point (e.g., `server.js`):
+
+    ```js server.js
+    'use strict'
+
+    // Must come before any other require()
+    const tracer = require('dd-trace').init()
+    ```
+
+    Alternatively, use the pre-built init module so you do not need to modify your entry file:
+
+    ```sh
+    node -r dd-trace/init server.js
+    ```
+  </Tab>
+  <Tab title="TypeScript">
+    Create a dedicated tracer file and import it first:
+
+    ```ts tracer.ts
+    import tracer from 'dd-trace'
+
+    tracer.init()
+
+    export default tracer
+    ```
+
+    Then import it at the top of your entry point before anything else:
+
+    ```ts server.ts
+    import './tracer'
+    import express from 'express'
+    // ...
+    ```
+  </Tab>
+  <Tab title="ESM">
+    ESM applications require an extra CLI flag. See the [ESM support](/esm-support) page for the full setup. The short version:
+
+    ```sh
+    node --import dd-trace/initialize.mjs server.mjs
+    ```
+  </Tab>
+</Tabs>
+
+## Step 3: Configure your service identity
+
+Set these environment variables before starting your process so that traces are tagged correctly in Datadog:
+
+| Variable | Description |
+| --- | --- |
+| `DD_SERVICE` | The name of your service (e.g., `my-api`) |
+| `DD_ENV` | The deployment environment (e.g., `production`, `staging`) |
+| `DD_VERSION` | The version of your application (e.g., `1.2.3`) |
+
+```sh
+DD_SERVICE=my-api DD_ENV=production DD_VERSION=1.0.0 node server.js
+```
+
+You can also pass these directly to `init()`:
+
+```js server.js
+const tracer = require('dd-trace').init({
+  service: 'my-api',
+  env: 'production',
+  version: '1.0.0',
+})
+```
+
+## Step 4: Run and verify
+
+Start your application and send a request to it. Traces will appear in the [APM > Traces](https://app.datadoghq.com/apm/traces) view in Datadog within a few seconds.
+
+## Complete Express example
+
+The following is a minimal Express application that is fully instrumented with automatic tracing:
+
+```js server.js
+'use strict'
+
+// Initialize dd-trace first, before any other require()
+const tracer = require('dd-trace').init({
+  service: 'express-example',
+  env: 'development',
+  version: '1.0.0',
+})
+
+const express = require('express')
+const app = express()
+
+app.get('/api/users/:id', (req, res) => {
+  // The HTTP span is created automatically by dd-trace
+  res.json({ id: req.params.id, name: 'Jane Doe' })
+})
+
+app.listen(3000, () => {
+  console.log('Listening on http://localhost:3000')
+})
+```
+
+Run it:
+
+```sh
+DD_AGENT_HOST=localhost node server.js
+```
+
+dd-trace automatically traces every incoming HTTP request and outgoing database call — no additional code needed.
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="ESM support" icon="cube" href="/esm-support">
+    Set up tracing for ECMAScript Module applications.
+  </Card>
+  <Card title="Auto-instrumentation" icon="bolt" href="/concepts/auto-instrumentation">
+    Learn which libraries are traced automatically and how to configure them.
+  </Card>
+  <Card title="Manual instrumentation" icon="code" href="/concepts/manual-instrumentation">
+    Add custom spans for your own business logic.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/configuration/options">
+    Explore all tracer init options and environment variables.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

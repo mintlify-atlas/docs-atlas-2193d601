@@ -1,0 +1,77 @@
+---
+title: "OpenTracing Compatibility"
+description: "dd-trace implements the OpenTracing Tracer interface, letting you instrument code with the OpenTracing API while Datadog handles collection and export."
+---
+
+dd-trace-js is fully OpenTracing compliant. You can use the standard `opentracing` API for instrumentation and register the Datadog tracer as the global implementation.
+
+## Setup
+
+Initialize dd-trace and register it as the global OpenTracing tracer:
+
+```javascript
+const tracer = require('dd-trace').init()
+const opentracing = require('opentracing')
+
+opentracing.initGlobalTracer(tracer)
+```
+
+After this, any call to `opentracing.globalTracer()` returns the Datadog tracer, and spans created through the OpenTracing API are reported to Datadog.
+
+## Creating spans
+
+```javascript
+const opentracing = require('opentracing')
+
+const globalTracer = opentracing.globalTracer()
+
+const span = globalTracer.startSpan('web.request', {
+  tags: {
+    'service.name': 'my-web-service',
+    'resource.name': 'GET /users',
+    'span.type': 'web',
+    'http.method': 'GET',
+    'http.url': '/users',
+  }
+})
+
+// ... do work ...
+
+span.finish()
+```
+
+## Datadog-specific tags
+
+The following tags are extensions to the OpenTracing spec that control Datadog-specific behavior:
+
+| Tag | Description | Default |
+|-----|-------------|---------|
+| `service.name` | Service name for the span | Tracer's configured service name |
+| `resource.name` | Resource name for the span | Operation name |
+| `span.type` | Span type (e.g. `web`, `db`, `cache`) | `custom` |
+
+<Tip>
+  Use `resource.name` to group spans by logical operation (e.g. `GET /users/:id`) separately from the span's operation name. This is particularly useful for grouping high-cardinality routes.
+</Tip>
+
+## Propagating context
+
+```javascript
+// Inject context into an HTTP request
+const carrier = {}
+globalTracer.inject(span, opentracing.FORMAT_HTTP_HEADERS, carrier)
+// carrier now contains the Datadog trace headers
+
+// Extract context from an incoming request
+const parentContext = globalTracer.extract(
+  opentracing.FORMAT_HTTP_HEADERS,
+  req.headers
+)
+const childSpan = globalTracer.startSpan('downstream.call', {
+  childOf: parentContext
+})
+```
+
+<Note>
+  The OpenTracing API is in maintenance mode upstream. For new projects, prefer the [OpenTelemetry API](/compatibility/opentelemetry) which dd-trace also supports and is actively developed.
+</Note>

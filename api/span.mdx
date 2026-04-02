@@ -1,0 +1,246 @@
+---
+title: "Span"
+description: "API reference for the Span interface — represents a single unit of work within a trace."
+---
+
+A `Span` represents a single logical unit of work as part of a broader trace. Spans can be created manually via `tracer.startSpan()` or automatically via `tracer.trace()`. Each span has a name, start/finish times, tags, and a parent-child relationship to other spans.
+
+The `tracer.Span` interface extends the OpenTracing `Span` base class.
+
+---
+
+## `setTag`
+
+Set a single key-value tag on the span.
+
+```typescript
+setTag(key: string, value: any): this
+```
+
+<ParamField path="key" type="string" required>
+  The tag key. Use dot-separated names (e.g. `'http.method'`, `'db.type'`). Datadog reserved tag keys include `service.name`, `resource.name`, and `span.type`.
+</ParamField>
+
+<ParamField path="value" type="any" required>
+  The tag value. Strings, numbers, and booleans are recommended.
+</ParamField>
+
+<ResponseField name="returns" type="Span">
+  The span instance for chaining.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('web.request', (span) => {
+  span.setTag('http.method', 'GET')
+  span.setTag('http.status_code', 200)
+  span.setTag('http.url', '/api/users')
+})
+```
+
+---
+
+## `addTags`
+
+Set multiple tags on the span in a single call.
+
+```typescript
+addTags(keyValuePairs: { [key: string]: any }): this
+```
+
+<ParamField path="keyValuePairs" type="object" required>
+  An object of tag key-value pairs to merge onto the span.
+</ParamField>
+
+<ResponseField name="returns" type="Span">
+  The span instance for chaining.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('web.request', (span) => {
+  span.addTags({
+    'http.method': 'POST',
+    'http.status_code': 201,
+    'http.url': '/api/users',
+    'user.id': '42',
+  })
+})
+```
+
+---
+
+## `finish`
+
+Mark the span as complete. After `finish()` is called the span is sent to the Datadog Agent. No further mutations are permitted.
+
+```typescript
+finish(finishTime?: number): void
+```
+
+<ParamField path="finishTime" type="number">
+  Explicit finish time in milliseconds since epoch. Defaults to the current time.
+</ParamField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+const span = tracer.startSpan('background.job')
+
+processJob()
+  .then(() => span.finish())
+  .catch((err) => {
+    span.setTag('error', err)
+    span.finish()
+  })
+```
+
+<Warning>
+  Spans created with `tracer.startSpan()` must be finished manually. Spans created with `tracer.trace()` are finished automatically.
+</Warning>
+
+---
+
+## `context`
+
+Return the `SpanContext` for this span. Use the context to propagate trace identity across process boundaries.
+
+```typescript
+context(): SpanContext
+```
+
+<ResponseField name="returns" type="tracer.SpanContext">
+  The span's immutable context, containing its trace ID and span ID.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+const { FORMAT_HTTP_HEADERS } = require('dd-trace/ext/formats')
+
+const span = tracer.startSpan('web.request')
+const ctx = span.context()
+
+console.log(ctx.toTraceId())  // e.g. "4bf92f3577b34da6"
+console.log(ctx.toSpanId())   // e.g. "00f067aa0ba902b7"
+
+// Inject the context for an outgoing call
+const headers = {}
+tracer.inject(ctx, FORMAT_HTTP_HEADERS, headers)
+```
+
+---
+
+## `tracer`
+
+Return the `Tracer` instance that created this span.
+
+```typescript
+tracer(): opentracing.Tracer
+```
+
+<ResponseField name="returns" type="opentracing.Tracer">
+  The tracer that created this span.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('web.request', (span) => {
+  const t = span.tracer()
+  // t === tracer
+})
+```
+
+---
+
+## `setOperationName`
+
+Rename the span's operation name after creation.
+
+```typescript
+setOperationName(name: string): this
+```
+
+<ParamField path="name" type="string" required>
+  The new operation name for the span.
+</ParamField>
+
+<ResponseField name="returns" type="Span">
+  The span instance for chaining.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('request', (span) => {
+  // Determine the actual operation name at runtime
+  span.setOperationName('http.get /api/users')
+})
+```
+
+---
+
+## `log`
+
+Add a structured log entry to the span at a specific time.
+
+```typescript
+log(keyValuePairs: { [key: string]: any }, timestamp?: number): this
+```
+
+<ParamField path="keyValuePairs" type="object" required>
+  Key-value pairs for the log record. Use the OpenTracing standard fields such as `event`, `message`, `error.object`, `stack`, and `error.kind`.
+</ParamField>
+
+<ParamField path="timestamp" type="number">
+  Log entry timestamp in milliseconds since epoch. Defaults to the current time.
+</ParamField>
+
+<ResponseField name="returns" type="Span">
+  The span instance for chaining.
+</ResponseField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('web.request', (span) => {
+  try {
+    riskyOperation()
+  } catch (err) {
+    span.log({
+      event: 'error',
+      'error.object': err,
+      message: err.message,
+      stack: err.stack,
+    })
+  }
+})
+```
+
+---
+
+## `logEvent`
+
+Log a named event with an optional payload. A convenience wrapper around `log()`.
+
+```typescript
+logEvent(eventName: string, payload?: object): void
+```
+
+<ParamField path="eventName" type="string" required>
+  The name of the event (maps to the OpenTracing `event` log field).
+</ParamField>
+
+<ParamField path="payload" type="object">
+  Additional key-value data to include in the log record.
+</ParamField>
+
+```javascript
+const tracer = require('dd-trace').init()
+
+tracer.trace('checkout', (span) => {
+  span.logEvent('order.created', { orderId: 'order-123', total: 49.99 })
+})
+```

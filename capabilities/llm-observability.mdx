@@ -1,0 +1,108 @@
+---
+title: "LLM Observability"
+description: "Trace calls to LLM providers and frameworks from your Node.js application and view them in Datadog."
+keywords: ["llm", "llmobs", "openai", "anthropic", "langchain", "ai", "observability", "dd-trace"]
+---
+
+LLM Observability automatically instruments calls to popular AI libraries and sends structured traces to Datadog, where you can inspect inputs, outputs, token usage, latency, and evaluation metrics across your AI pipelines.
+
+## Supported libraries
+
+The following integrations are included and auto-instrumented when their packages are detected:
+
+| Plugin | Library |
+|---|---|
+| `openai` | OpenAI Node.js SDK |
+| `anthropic` | Anthropic SDK |
+| `langchain` | LangChain.js (chains, agents, tools) |
+| `langgraph` | LangGraph.js |
+| `bedrockruntime` | AWS Bedrock Runtime (`@aws-sdk/client-bedrock-runtime`) |
+| `vertexai` | Google Vertex AI (`@google-cloud/vertexai`) |
+| `genai` | Google GenAI SDK (`@google/generative-ai`) |
+
+## Setup
+
+<Steps>
+  <Step title="Install dd-trace">
+    <CodeGroup>
+      ```bash npm
+      npm install dd-trace
+      ```
+      ```bash yarn
+      yarn add dd-trace
+      ```
+    </CodeGroup>
+  </Step>
+  <Step title="Enable LLM Observability">
+    Set the required environment variables:
+
+    ```bash
+    DD_LLMOBS_ENABLED=true \
+    DD_LLMOBS_ML_APP=my-ai-app \
+    DD_SERVICE=my-service \
+    node server.js
+    ```
+
+    Or configure programmatically:
+
+    ```javascript
+    require('dd-trace').init({
+      llmobs: {
+        enabled: true,
+        mlApp: 'my-ai-app',
+      },
+    })
+    ```
+
+    <Note>
+      `DD_LLMOBS_ENABLED` takes precedence over the programmatic `enabled` option. Set it at the environment level to ensure it's applied before any code runs.
+    </Note>
+  </Step>
+  <Step title="Verify traces appear">
+    Make a request to your AI pipeline and check **LLM Observability** in Datadog. Each call to a supported library appears as a structured span with model name, provider, input/output content, and token counts.
+  </Step>
+</Steps>
+
+## Manual instrumentation
+
+For custom models or logic not covered by the auto-instrumentation plugins, use the SDK directly:
+
+```javascript
+const tracer = require('dd-trace')
+const { llmobs } = tracer
+
+llmobs.trace({ kind: 'llm', name: 'my-model', modelName: 'gpt-4o', modelProvider: 'openai' }, (span) => {
+  const response = callMyModel(prompt)
+
+  llmobs.annotate({
+    inputData: [{ role: 'user', content: prompt }],
+    outputData: { role: 'assistant', content: response },
+    metrics: { inputTokens: 10, outputTokens: 25, totalTokens: 35 },
+  })
+
+  return response
+})
+```
+
+Supported span kinds: `llm`, `agent`, `tool`, `task`, `embedding`, `retrieval`, `workflow`.
+
+## Evaluation metrics
+
+Submit custom evaluation scores after a span has finished:
+
+```javascript
+const exportedSpan = llmobs.exportSpan()
+llmobs.submitEvaluation(exportedSpan, {
+  label: 'quality',
+  metricType: 'score',
+  value: 0.95,
+})
+```
+
+## Key environment variables
+
+| Variable | Description |
+|---|---|
+| `DD_LLMOBS_ENABLED` | Enable LLM Observability |
+| `DD_LLMOBS_ML_APP` | Name of your ML application (required) |
+| `DD_LLMOBS_AGENTLESS_ENABLED` | Send spans directly to Datadog without a local agent |
